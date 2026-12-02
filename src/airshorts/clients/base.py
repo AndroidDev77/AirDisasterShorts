@@ -145,10 +145,11 @@ class Media:
 
     def videos(self, scope: Scope, step: str, jobs: list[VideoJob]) -> None:
         c = self.cfg.video
-        self._run(scope, step, "video", c.model, [
-            _Work(cache_key(c.model, c.resolution, c.aspect_ratio, c.extra_args, j.prompt,
+        m = c.profile()
+        self._run(scope, step, "video", m.model, [
+            _Work(cache_key(m.model, c.resolution, c.aspect_ratio, c.extra_args, j.prompt,
                             file_hash(j.image), j.seconds, j.salt),
-                  j.out, j.seconds, "second", j.seconds * c.price_per_second,
+                  j.out, j.seconds, "second", m.price(j.seconds),
                   lambda j=j: self._start_video(j))
             for j in jobs
         ])

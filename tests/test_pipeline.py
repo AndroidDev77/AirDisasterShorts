@@ -261,3 +261,13 @@ def test_ingest_starts_from_a_supplied_file_instead_of_the_url(ctx, tmp_path):
     pipeline.ingest(ctx, url, transcript_file=other)
     assert MARKER in ep.load_transcript().text and any("was not used" in m for m in ctx.logs)
     assert pipeline.ingest(ctx, url).id == "blocked1", "later runs need only the URL"
+
+
+def test_style_reaches_the_shot_planner_and_the_visual_check(ctx, source):
+    to_gate_two(ctx, source)
+    seen = {name: prompt for name, prompt in ctx.llm.prompts}
+    assert "flat 2D cartoon" in seen["ShotListDraft"]
+    assert "Intended visual style: Flat 2D cartoon" in seen["VisualVerdict"]
+    # The design's rules are still in the planner's prompt.
+    for rule in ("No readable text", "Restraint at impact"):
+        assert rule in seen["ShotListDraft"]

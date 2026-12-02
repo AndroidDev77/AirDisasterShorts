@@ -73,7 +73,9 @@ def _draft_script(ctx: Context, scope: Scope, case: CaseFile, beat: Beat,
 def _plan_shots(ctx: Context, scope: Scope, case: CaseFile, lines: list[str]) -> list[Shot]:
     numbered = "\n".join(f"{i}. {line}" for i, line in enumerate(lines, 1))
     plan = ctx.llm.ask(scope, "shots", system=prompts.SYSTEM, schema=ShotListDraft,
-                       prompt=prompts.SHOTS.format(case=case.facts_json(), lines=numbered))
+                       prompt=prompts.SHOTS.format(
+                           case=case.facts_json(), lines=numbered,
+                           style_planning=ctx.cfg.style.resolve().planning))
     by_line = {s.line: s for s in plan.shots}
     if sorted(by_line) != list(range(1, len(lines) + 1)):
         raise RuntimeError(

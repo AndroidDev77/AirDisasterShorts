@@ -95,8 +95,8 @@ For each line return:
 - `line`: the line number.
 - `setting`: exterior, cockpit, cabin, ground or investigation.
 - `image_prompt`: a complete description of the still. Name the aircraft type, airline livery, \
-engine count and placement, time of day, weather, camera position and lens feel. Photoreal \
-documentary style, vertical framing.
+engine count and placement, time of day, weather, camera position and framing. Vertical \
+framing. {style_planning}
 - `motion_prompt`: what moves, and one simple camera move. Keep it physically plausible.
 - `overlay`: short text for the editor to draw over the shot (flight number, date, place, \
 altitude), or an empty string. Use an overlay on the opening shot and wherever a place or \
@@ -127,12 +127,15 @@ VISUAL = """You are checking one AI-generated video clip for a short about a rea
 The aircraft must be: {aircraft}.
 The shot is meant to show: {image_prompt}
 Setting: {setting}
+Intended visual style: {style_look}
 
 Fail the clip if any frame shows the wrong aircraft type, the wrong number or placement of \
 engines, a livery that clearly differs from the references, warped or melting geometry, extra \
-or missing wings or tail surfaces, garbled readable text, or graphic content. Ignore small \
-differences in lighting and angle. For shots with no aircraft in view, judge only warping, \
-garbled text and graphic content. List each problem briefly in `issues`."""
+or missing wings or tail surfaces, garbled readable text, graphic content, or a visual style \
+that clearly differs from the intended one. Ignore small differences in lighting and angle, \
+and judge the aircraft at the level of detail the style allows. For shots with no aircraft \
+in view, judge only warping, garbled text, graphic content and style. List each problem \
+briefly in `issues`."""
 
 TONE = """Review a finished short about a real air accident before a human approves it.
 

@@ -1,10 +1,10 @@
 # Air Disaster Shorts
 
 A command-line tool that turns one air-accident documentary episode into a 60-90 second
-vertical short in which every shot is AI-generated.
+vertical short in which every shot is AI-generated, drawn as a cartoon by default.
 
 Claude reads the transcript, writes the case file, script, shot list and prompts, and checks
-frames. fal generates the stills, the Seedance clips and the ElevenLabs narration. Everything
+frames. fal generates the stills, the video clips and the ElevenLabs narration. Everything
 else runs on your machine with FFmpeg, Whisper and SQLite. You approve twice: the script and
 aircraft reference pack before any video is generated, and the final cut before publishing.
 
@@ -140,6 +140,46 @@ data/
 `shots.json` is what gets narrated and generated. To change a line or a prompt by hand, edit
 it there before approving. To redo a reference still, delete it and run `script` again.
 
+## Video model
+
+Each keyframe is animated by one image-to-video model on fal. Pick it on the web app's
+dashboard or with `[video] model` in `airshorts.toml`:
+
+| Name | Price (silent clip) | Clip lengths |
+| --- | --- | --- |
+| `seedance-2.0-fast` (default) | $0.2419 per second | 4 to 15 seconds |
+| `kling-2.6-pro` | $0.07 per second | 5 or 10 seconds |
+| `veo-3.1-lite` | $0.03 per second at 720p | 4, 6 or 8 seconds |
+| `hailuo-2.3-standard` | $0.28 per 6-second clip, $0.56 per 10-second clip | 6 or 10 seconds |
+
+Each model is sent its own argument names, and the cost log and spending cap use its price.
+A shot gets the shortest clip that covers it and FFmpeg trims the rest, so a 6-second shot
+costs 10 seconds on Kling. A shot longer than the model's longest clip holds its last frame.
+Kling and Hailuo have no resolution or aspect setting and follow the vertical keyframe.
+A choice made in the web app is saved in `data/settings.json` and takes over from the
+configuration file. It applies to clips generated from then on.
+
+Any other fal image-to-video endpoint can be given by its id, with `price_per_second`,
+`min_seconds` and `max_seconds` beside it; it is sent Seedance's argument names.
+
+## Visual style
+
+Every reference still, keyframe and clip is drawn in one style, set in `airshorts.toml`:
+
+```toml
+[style]
+name = "cartoon"      # flat 2D animated-explainer look (the default), or "realistic"
+# look = "..."        # optional: describe your own look instead of the preset's
+```
+
+The style changes how things are drawn, not what may be shown: no readable text, no maps and
+restraint at impact apply to every style, and the cartoon look is kept serious, not comedic.
+The check on each clip also fails a clip that comes out in a clearly different style.
+
+A style change applies to what is generated next. For an episode that already has reference
+stills or a shot list in another style, delete the stills in `refs/` and start a new short so
+the references, prompts and clips all match.
+
 ## Sound library
 
 Optional. Put licensed audio under `sounds/`:
@@ -156,9 +196,10 @@ Without it the final cut has narration only. Any audio the video model returns i
 This was built and tested without API keys, against stand-ins. Before the first paid run,
 check these against fal's model pages and adjust `airshorts.toml`:
 
-- The argument names sent to each fal model (`src/airshorts/clients/fal.py`), in particular
-  Seedance's `duration`, `resolution` and `generate_audio`, and `image_urls` on the image model.
-- The image model ids and `price_per_image`, and the ElevenLabs `voice` name.
+- The video models' argument names, clip lengths and prices were read from fal's public
+  schemas and model pages on 2026-12-02. Only Seedance has been run for real; Kling, Veo and
+  Hailuo have not, so watch the first clip from each.
+- `price_per_image` for the image model, and the ElevenLabs `voice` name.
 
 Anything a model needs beyond the defaults can be added with `extra_args` in its config
 section. Uploading through the YouTube and TikTok APIs is not built; publishing is manual.
