@@ -172,3 +172,68 @@ def test_retry_backs_off_on_transient_errors_only():
         retry(lambda: (_ for _ in ()).throw(ValueError()), lambda e: False, sleep=delays.append)
     assert cache_key("m", {"b": 1, "a": 2}) == cache_key("m", {"a": 2, "b": 1})
     assert cache_key("m", "p", "0") != cache_key("m", "p", "1")
+
+
+def test_style_defaults_to_cartoon_and_can_be_switched(tmp_path):
+    from airshorts.clients.fake import _sample_case
+    from airshorts.config import Config
+    from airshorts.steps.refs import VIEWS, ref_prompt
+    from airshorts.steps.render import clip_prompt, keyframe_prompt
+
+    cartoon = Config().style.resolve()
+    assert cartoon.name == "cartoon"
+    shot = Shot(id="s01", script_line="A line.", image_prompt="A trijet at dusk.",
+                motion_prompt="Slow push in.")
+    case = _sample_case().to_case()
+    for prompt in (keyframe_prompt(shot, cartoon), clip_prompt(shot, cartoon),
+                   *(ref_prompt(case, view, cartoon) for view in VIEWS)):
+        assert "cartoon" in prompt.lower() and "photoreal documentary" not in prompt.lower()
+    # The rule against text in the picture holds in every style.
+    assert "No readable text" in keyframe_prompt(shot, cartoon)
+    assert "No readable text" in ref_prompt(case, "cockpit", cartoon)
+
+    path = tmp_path / "airshorts.toml"
+    path.write_text('[style]\nname = "realistic"\n')
+    realistic = load_config(path).style.resolve()
+    assert "Photoreal" in keyframe_prompt(shot, realistic)
+    assert "cartoon" not in keyframe_prompt(shot, realistic).lower()
+
+    path.write_text('[style]\nlook = "Paper cut-out collage."\n')
+    assert "Paper cut-out collage." in keyframe_prompt(shot, load_config(path).style.resolve())
+
+    path.write_text('[style]\nname = "anime"\n')
+    with pytest.raises(ValueError, match="unknown style"):
+        load_config(path)
+
+
+def test_video_models_clip_lengths_prices_and_saved_choice(tmp_path):
+    from airshorts import video_models
+    from airshorts.config import Config
+
+    assert Config().video.profile().key == "kling-2.6-pro"
+    assert video_models.find("bytedance/seedance-2.0/fast/image-to-video").key == \
+        "seedance-2.0-fast"
+
+    kling, veo, hailuo = (video_models.MODELS[k] for k in
+                          ("kling-2.6-pro", "veo-3.1-lite", "hailuo-2.3-standard"))
+    assert [kling.seconds_for(s) for s in (3.2, 5.0, 5.1, 12)] == [5, 5, 10, 10]
+    assert [veo.seconds_for(s) for s in (3.2, 4.4, 7.9, 9)] == [4, 6, 8, 8]
+    assert [hailuo.seconds_for(s) for s in (4, 6.5, 11)] == [6, 10, 10]
+    assert kling.price(10) == pytest.approx(0.70) and veo.price(6) == pytest.approx(0.18)
+    assert hailuo.price(6) == 0.28 and hailuo.price(10) == 0.56
+
+    # An unlisted endpoint is described by the config and treated like Seedance.
+    custom = Config.model_validate(
+        {"video": {"model": "x/mini", "price_per_second": 0.1, "max_seconds": 6}}).video.profile()
+    assert custom.model == "x/mini" and custom.seconds == [4, 5, 6]
+    assert custom.price(5) == pytest.approx(0.5)
+
+    # The web app's choice is saved under data/ and wins over the file on the next load.
+    path = tmp_path / "airshorts.toml"
+    path.write_text(f'data_dir = "{tmp_path / "data"}"\n[video]\nmodel = "veo-3.1-lite"\n')
+    cfg = load_config(path)
+    assert cfg.video.profile().key == "veo-3.1-lite"
+    cfg.save_video_model("kling-2.6-pro")
+    assert load_config(path).video.profile().key == "kling-2.6-pro"
+    with pytest.raises(ValueError, match="Unknown video model"):
+        cfg.save_video_model("nope")

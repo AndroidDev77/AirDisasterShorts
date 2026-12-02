@@ -99,8 +99,9 @@ def test_cost_log_prices_every_call(ctx, source):
     costs = ctx.db.costs(short.id)
     clips = [c for c in costs if c["step"] == "clips"]
     assert len(clips) == len(LINES)
-    assert all(c["unit"] == "second" and c["units"] >= 4 for c in clips)
-    assert clips[0]["cost_usd"] == pytest.approx(clips[0]["units"] * 0.2419)
+    # Kling 2.6 Pro is the default: 5 or 10 second clips at $0.07 per second.
+    assert all(c["unit"] == "second" and c["units"] in (5, 10) for c in clips)
+    assert clips[0]["cost_usd"] == pytest.approx(clips[0]["units"] * 0.07)
     narration = next(c for c in costs if c["step"] == "narration")
     assert narration["cost_usd"] == pytest.approx(len(" ".join(LINES)) / 1000 * 0.10)
     assert {c["step"] for c in costs} >= {
@@ -108,6 +109,7 @@ def test_cost_log_prices_every_call(ctx, source):
 
 
 def test_spending_cap_stops_the_run_before_the_clips(ctx, source):
+    ctx.cfg.video.model = "seedance-2.0-fast"  # priced so that the clips pass the cap
     ctx.cfg.spending_cap_per_short = 2.0  # stills fit, 16+ seconds of video do not
     pipeline.run(ctx, source)
     short = ctx.short("episode-one-01")
@@ -261,3 +263,13 @@ def test_ingest_starts_from_a_supplied_file_instead_of_the_url(ctx, tmp_path):
     pipeline.ingest(ctx, url, transcript_file=other)
     assert MARKER in ep.load_transcript().text and any("was not used" in m for m in ctx.logs)
     assert pipeline.ingest(ctx, url).id == "blocked1", "later runs need only the URL"
+
+
+def test_style_reaches_the_shot_planner_and_the_visual_check(ctx, source):
+    to_gate_two(ctx, source)
+    seen = {name: prompt for name, prompt in ctx.llm.prompts}
+    assert "flat 2D cartoon" in seen["ShotListDraft"]
+    assert "Intended visual style: Flat 2D cartoon" in seen["VisualVerdict"]
+    # The design's rules are still in the planner's prompt.
+    for rule in ("No readable text", "Restraint at impact"):
+        assert rule in seen["ShotListDraft"]

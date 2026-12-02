@@ -1,4 +1,4 @@
-"""fal: one account for keyframe stills, Seedance clips and ElevenLabs narration."""
+"""fal: one account for keyframe stills, video clips and ElevenLabs narration."""
 
 from __future__ import annotations
 
@@ -64,10 +64,11 @@ class FalMedia(Media):
 
     def _start_video(self, job: VideoJob):
         c = self.cfg.video
-        args = {"prompt": job.prompt, "image_url": self._upload(job.image),
-                "duration": str(job.seconds), "resolution": c.resolution,
-                "aspect_ratio": c.aspect_ratio, **c.extra_args}
-        return self._submit(c.model, args, lambda r: r["video"]["url"])
+        m = c.profile()
+        args = m.arguments(job.prompt, self._upload(job.image), job.seconds,
+                           resolution=c.resolution, aspect_ratio=c.aspect_ratio,
+                           extra=c.extra_args)
+        return self._submit(m.model, args, lambda r: r["video"]["url"])
 
     def _start_speech(self, text: str):
         c = self.cfg.voice

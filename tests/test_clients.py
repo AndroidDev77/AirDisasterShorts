@@ -93,7 +93,7 @@ class StubFal:
             raise httpx.ConnectError("reset")
         self.submitted.append((model, arguments))
         kind = "images" if "image" in model or "banana" in model else "other"
-        if "seedance" in model:
+        if model.endswith("image-to-video"):
             result = {"video": {"url": "https://fal.test/out.mp4"}}
         elif kind == "images":
             result = {"images": [{"url": "https://fal.test/out.png"}]}
@@ -123,12 +123,35 @@ def test_fal_arguments_batching_and_costs(cfg, tmp_path, monkeypatch):
     assert len(stub.uploads) == 1, "a reference is uploaded once, however often it is used"
     assert (tmp_path / "b.png").read_bytes() == b"bytes"
 
+    cfg.video.model = "seedance-2.0-fast"
     media.videos(SCOPE, "clips", [VideoJob(prompt="push in", image=tmp_path / "a.png",
                                           seconds=6, out=tmp_path / "a.mp4")])
     model, args = stub.submitted[-1]
     assert model == "bytedance/seedance-2.0/fast/image-to-video"
     assert args["duration"] == "6" and args["resolution"] == "720p"
     assert args["generate_audio"] is False and args["image_url"].startswith("https://")
+
+    # Each model gets its own argument names and clip length format, and its own price.
+    expected = {
+        "kling-2.6-pro": ("fal-ai/kling-video/v2.6/pro/image-to-video",
+                          {"start_image_url", "duration", "prompt", "generate_audio"}, "10", 0.70),
+        "veo-3.1-lite": ("fal-ai/veo3.1/lite/image-to-video",
+                         {"image_url", "duration", "prompt", "generate_audio", "resolution",
+                          "aspect_ratio"}, "6s", 0.18),
+        "hailuo-2.3-standard": ("fal-ai/minimax/hailuo-2.3/standard/image-to-video",
+                                {"image_url", "duration", "prompt"}, "6", 0.28),
+    }
+    for name, (endpoint, keys, duration, price) in expected.items():
+        cfg.video.model = name
+        seconds = cfg.video.profile().seconds_for(5.5)
+        before = db.spent("ep-01")
+        media.videos(SCOPE, "other_models", [
+            VideoJob(prompt=f"push in {name}", image=tmp_path / "a.png", seconds=seconds,
+                     out=tmp_path / f"{name}.mp4")])
+        model, args = stub.submitted[-1]
+        assert model == endpoint and set(args) == keys and args["duration"] == duration
+        assert args.get("generate_audio", False) is False
+        assert db.spent("ep-01") - before == pytest.approx(price)
 
     media.speech(SCOPE, "narration", "x" * 1200, tmp_path / "n.src")
     model, args = stub.submitted[-1]
@@ -137,7 +160,7 @@ def test_fal_arguments_batching_and_costs(cfg, tmp_path, monkeypatch):
     by_step = {c["step"]: c["cost_usd"] for c in db.costs("ep-01")}
     assert by_step["clips"] == pytest.approx(6 * 0.2419)
     assert by_step["narration"] == pytest.approx(0.12)
-    assert db.spent("ep-01") == pytest.approx(2 * 0.15 + 6 * 0.2419 + 0.12)
+    assert db.spent("ep-01") == pytest.approx(2 * 0.15 + 6 * 0.2419 + 0.12 + 0.70 + 0.18 + 0.28)
 
     # A retry of the same shot uses a new salt, so it is generated again, not read from cache.
     count = len(stub.submitted)

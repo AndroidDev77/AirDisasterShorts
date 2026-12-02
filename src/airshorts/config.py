@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from . import video_models
+from .styles import PRESETS, Style
+from .video_models import VideoModel
 
 
 class LLMConfig(BaseModel):
@@ -28,13 +33,28 @@ class ImageConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
-    model: str = "bytedance/seedance-2.0/fast/image-to-video"
+    # A short name from video_models.py (kling-2.6-pro, veo-3.1-lite, seedance-2.0-fast,
+    # hailuo-2.3-standard) or any fal image-to-video endpoint id.
+    model: str = "kling-2.6-pro"
     resolution: str = "720p"
     aspect_ratio: str = "9:16"
+    # These three describe an endpoint that is not one of the known models. A known model
+    # brings its own price and clip lengths.
     price_per_second: float = 0.2419
     min_seconds: int = 4
     max_seconds: int = 15
-    extra_args: dict = Field(default_factory=lambda: {"generate_audio": False})
+    extra_args: dict = Field(default_factory=dict)
+
+    def profile(self) -> VideoModel:
+        """Arguments, clip lengths and price of the chosen model."""
+        known = video_models.find(self.model)
+        if known:
+            return known
+        return VideoModel(  # an unlisted endpoint is assumed to take Seedance's arguments
+            key=self.model, label=self.model, model=self.model,
+            seconds=list(range(self.min_seconds, self.max_seconds + 1)),
+            takes_resolution=True, takes_aspect_ratio=True, args={"generate_audio": False},
+            price_per_second=self.price_per_second)
 
 
 class VoiceConfig(BaseModel):
@@ -42,6 +62,24 @@ class VoiceConfig(BaseModel):
     voice: str = "Brian"
     price_per_1k_chars: float = 0.10
     extra_args: dict = Field(default_factory=dict)
+
+
+class StyleConfig(BaseModel):
+    # A preset from styles.py: "cartoon" (animated explainer look) or "realistic".
+    name: str = "cartoon"
+    # Optional. Your own description of the look, replacing the preset's.
+    look: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        if name not in PRESETS:
+            raise ValueError(f"unknown style {name!r}; choose one of {', '.join(PRESETS)}")
+        return name
+
+    def resolve(self) -> Style:
+        preset = PRESETS[self.name]
+        return preset.model_copy(update={"look": self.look}) if self.look else preset
 
 
 class WhisperConfig(BaseModel):
@@ -91,6 +129,7 @@ class Config(BaseModel):
     image: ImageConfig = Field(default_factory=ImageConfig)
     video: VideoConfig = Field(default_factory=VideoConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
+    style: StyleConfig = Field(default_factory=StyleConfig)
     whisper: WhisperConfig = Field(default_factory=WhisperConfig)
     script: ScriptConfig = Field(default_factory=ScriptConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
@@ -113,6 +152,24 @@ class Config(BaseModel):
     def db_path(self) -> Path:
         return self.data_dir / "state.db"
 
+    @property
+    def settings_path(self) -> Path:
+        """Choices made in the web app. They take over from the configuration file."""
+        return self.data_dir / "settings.json"
+
+    def apply_saved_settings(self) -> None:
+        if self.settings_path.exists():
+            saved = json.loads(self.settings_path.read_text())
+            if saved.get("video_model"):
+                self.video.model = saved["video_model"]
+
+    def save_video_model(self, name: str) -> None:
+        if video_models.find(name) is None:
+            raise ValueError(f"Unknown video model: {name}")
+        self.video.model = name
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        self.settings_path.write_text(json.dumps({"video_model": name}, indent=2) + "\n")
+
 
 DEFAULT_CONFIG_NAME = "airshorts.toml"
 
@@ -124,6 +181,7 @@ def load_config(path: Path | None = None, *, offline: bool | None = None) -> Con
         path = candidate if candidate.exists() else None
     data = tomllib.loads(path.read_text()) if path else {}
     cfg = Config.model_validate(data)
+    cfg.apply_saved_settings()
     if offline or os.environ.get("AIRSHORTS_OFFLINE") == "1":
         cfg.offline = True
     return cfg
