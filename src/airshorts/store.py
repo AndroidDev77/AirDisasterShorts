@@ -45,6 +45,18 @@ class EpisodeDir:
         self.refs = self.dir / "refs"
         self.ref_inputs = self.refs / "input"
         self.sources = self.dir / "sources"
+        self.video = self.dir / "video.json"  # where the episode's video file is, if supplied
+        self.frames = self.dir / "frames"
+        self.frames_index = self.frames / "index.json"
+
+    def video_path(self) -> Path | None:
+        record = read_json(self.video)
+        return Path(record["path"]) if record else None
+
+    def view_frames(self, view: str) -> list[Path]:
+        """The video frames picked as references for one view of the reference pack."""
+        files = (read_json(self.frames_index) or {}).get("views", {}).get(view, [])
+        return [self.dir / f for f in files if (self.dir / f).exists()]
 
     def load_transcript(self) -> Transcript:
         return Transcript.model_validate_json(self.transcript.read_text())

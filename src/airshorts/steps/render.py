@@ -18,6 +18,8 @@ class Held(RuntimeError):
 def keyframe_prompt(shot: Shot, style: Style) -> str:
     prompt = (f"{shot.image_prompt} Vertical 9:16 still. {style.look} No readable "
               "text, lettering, maps or diagrams anywhere in the image.")
+    if shot.frames:
+        prompt += prompts.FRAME_REFS
     if shot.feedback:
         prompt += f" Fix these problems from the previous attempt: {shot.feedback}"
     return prompt
@@ -39,7 +41,8 @@ def generate(ctx: Context, short: ShortDir, shots: list[Shot]) -> None:
     style = ctx.cfg.style.resolve()
     ctx.media.images(scope, "keyframes", [
         ImageJob(prompt=keyframe_prompt(s, style), out=short.keyframe(s.id),
-                 refs=[ep_dir / r for r in s.refs if (ep_dir / r).exists()], salt=str(s.takes))
+                 refs=[ep_dir / r for r in [*s.refs, *s.frames] if (ep_dir / r).exists()],
+                 salt=str(s.takes))
         for s in shots if not short.keyframe(s.id).exists()])
     ctx.media.videos(scope, "clips", [
         VideoJob(prompt=clip_prompt(s, style), image=short.keyframe(s.id),

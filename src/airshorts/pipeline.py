@@ -8,6 +8,7 @@ from pathlib import Path
 from .context import Context
 from .db import DONE, FAILED, RUNNING, WAITING
 from .steps import assemble as assemble_step
+from .steps import frames as frames_step
 from .steps import publish as publish_step
 from .steps.casefile import extract_case
 from .steps.crosscheck import crosscheck
@@ -49,16 +50,25 @@ def run_step(ctx: Context, scope: str, step: str, outputs: list[Path],
 
 
 def ingest(ctx: Context, source: str, episode_id: str | None = None,
-           transcript_file: Path | None = None) -> EpisodeDir:
+           transcript_file: Path | None = None, video_file: Path | None = None) -> EpisodeDir:
     """Steps 1 to 3: transcript, case file and beats, cross-check.
 
     With `transcript_file` (captions, a transcript or audio), step 1 reads that file and
-    downloads nothing; `source` is still what the episode is known by.
+    downloads nothing; `source` is still what the episode is known by. With `video_file`,
+    or when the source or transcript file is itself a video, its frames later serve as
+    references for the stills.
     """
     existing = ctx.db.find_episode_by_source(source)
     episode_id = episode_id or (existing["id"] if existing else episode_id_for(source))
     ctx.db.add_episode(episode_id, source)
     ep = ctx.episode(episode_id)
+    if video_file is not None:
+        frames_step.set_video(ctx, ep, video_file)
+    elif ep.video_path() is None:
+        for candidate in (transcript_file, source):
+            if candidate and Path(candidate).suffix.lower() in frames_step.VIDEO_EXTS and \
+                    frames_step.set_video(ctx, ep, Path(candidate), required=False):
+                break
     ran = run_step(ctx, ep.id, "transcript", [ep.transcript],
                    lambda: fetch_transcript(ctx, ep, source, transcript_file=transcript_file))
     if transcript_file is not None and not ran:
@@ -82,6 +92,10 @@ def script(ctx: Context, episode_id: str, beat: int = 1, short_id: str | None = 
     short = ep.short(short_id)
     run_step(ctx, short.id, "script", [short.script, short.shots],
              lambda: write_script(ctx, short, row["beat"]))
+    if ep.video.exists():  # an episode video was supplied: use its frames as references
+        run_step(ctx, ep.id, "frames", [ep.frames_index], lambda: frames_step.sample(ctx, ep))
+        run_step(ctx, short.id, "shot_frames", [short.shots],
+                 lambda: frames_step.pick_shot_frames(ctx, short))
     run_step(ctx, ep.id, "refs", [ep.refs / f"{v}.png" for v in VIEWS],
              lambda: build_refs(ctx, ep))
     if ctx.db.approval_status(short.id, GATE_SCRIPT) != "approved":
@@ -152,9 +166,9 @@ def advance(ctx: Context, short_id: str) -> str:
 
 
 def run(ctx: Context, source: str, episode_id: str | None = None, beat: int = 1,
-        transcript_file: Path | None = None) -> str:
+        transcript_file: Path | None = None, video_file: Path | None = None) -> str:
     """Chain the commands up to the next approval. Returns a line saying where it stopped."""
-    ep = ingest(ctx, source, episode_id, transcript_file)
+    ep = ingest(ctx, source, episode_id, transcript_file, video_file)
     shorts = ctx.db.shorts(ep.id)
     short_id = shorts[-1]["id"] if shorts else ctx.db.add_short(ep.id, beat)
     return advance(ctx, short_id)
@@ -190,7 +204,7 @@ def reject(ctx: Context, short_id: str, note: str = "", shots: list[str] | None 
         short.feedback.write_text(note)
         short.archive(short.script, f"rejected{n}")
         short.archive(short.shots, f"rejected{n}")
-        ctx.db.reset_steps(short.id, ["script"])
+        ctx.db.reset_steps(short.id, ["script", "shot_frames"])
     else:
         known = {s.id for s in short.load_shots()}
         unknown = sorted(set(shots or []) - known)

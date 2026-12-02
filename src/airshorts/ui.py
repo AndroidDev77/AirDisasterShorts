@@ -30,6 +30,8 @@ STEPS = [
     ("episode", "case", "2", "Extract case file and beats"),
     ("episode", "crosscheck", "3", "Cross-check facts"),
     ("short", "script", "4", "Write script and shot list"),
+    ("episode", "frames", "", "Sample frames from the episode video"),
+    ("short", "shot_frames", "", "Match frames to shots"),
     ("episode", "refs", "5", "Build aircraft reference pack"),
     ("gate", 1, "", "Approval 1: script and reference pack"),
     ("short", "narration", "6", "Generate narration"),
@@ -40,6 +42,7 @@ STEPS = [
     ("gate", 2, "", "Approval 2: final cut"),
     ("short", "publish", "12", "Publish"),
 ]
+OPTIONAL_STEPS = {"frames", "shot_frames"}  # listed only for an episode with a video
 MARKS = {"done": "✓", "approved": "✓", "running": "●", "failed": "✕", "rejected": "✕",
          "waiting": "!", "pending": "!", "interrupted": "✕"}
 
@@ -246,6 +249,8 @@ class App:
                              (db.approval(short.id, key) or {"note": ""})["note"]))
                 continue
             row = db.step(short.episode.id if scope == "episode" else short.id, key)
+            if key in OPTIONAL_STEPS and not short.episode.video.exists():
+                continue
             status, detail = (row["status"], row["detail"]) if row else ("todo", "")
             if status == "running" and not active:
                 status, detail = "interrupted", "The run stopped part-way. Continue to resume."
@@ -352,6 +357,9 @@ class App:
             f"<input type='file' name='file' accept='{','.join(UPLOAD_EXTS)}'>"
             "<input type='hidden' name='upload' value=''> "
             "<span class='mute' id='upload-note'></span></p>"
+            "<p><label>Path to the episode's video file (optional). Frames from it guide how "
+            "the aircraft is drawn; none is used in the short itself.</label>"
+            "<input type='text' name='video' placeholder='/path/to/episode.mp4'></p>"
             "<div class='row'><div><label>Episode id (optional)</label>"
             "<input type='text' name='episode_id' placeholder='derived from the URL'></div>"
             "<div><label>Beat to build on</label>"
@@ -641,9 +649,13 @@ class App:
         if not source:
             raise ValueError("Enter an episode URL or choose a file.")
         beat = int(form.get("beat", ["1"])[0] or 1)
+        video = form.get("video", [""])[0].strip()
+        video_file = Path(video).expanduser() if video else None
+        if video_file is not None and not video_file.is_file():
+            raise ValueError(f"No video file at {video}.")
 
         def work(job: Job) -> str:
-            ep = pipeline.ingest(self.ctx, source, episode_id, transcript_file)
+            ep = pipeline.ingest(self.ctx, source, episode_id, transcript_file, video_file)
             shorts = self.ctx.db.shorts(ep.id)
             job.target = shorts[-1]["id"] if shorts else self.ctx.db.add_short(ep.id, beat)
             self.jobs.last[job.target] = job

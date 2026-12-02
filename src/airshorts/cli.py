@@ -31,6 +31,11 @@ transcript_option = click.option(
     help="Start from this file instead of downloading from SOURCE: captions (.vtt, .srt, "
          ".json3), a transcript (.txt, .json) or audio/video for Whisper.")
 
+video_option = click.option(
+    "--video", "video_file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="The episode's video file. Frames from it become references for the aircraft "
+         "stills and keyframes, which are redrawn in the configured style.")
+
 
 def guarded(fn):
     """Turn the pipeline's expected stops into a clear message and exit code."""
@@ -53,12 +58,13 @@ def guarded(fn):
 @click.argument("source")
 @click.option("--id", "episode_id", help="Episode id (default: derived from the URL or file).")
 @transcript_option
+@video_option
 @click.pass_obj
 @guarded
 def ingest(ctx: Context, source: str, episode_id: str | None,
-           transcript_file: Path | None) -> None:
+           transcript_file: Path | None, video_file: Path | None) -> None:
     """Steps 1-3: fetch the transcript, extract the case file, cross-check it."""
-    ep = pipeline.ingest(ctx, source, episode_id, transcript_file)
+    ep = pipeline.ingest(ctx, source, episode_id, transcript_file, video_file)
     click.echo(f"Episode {ep.id} is ready: {ep.dir}")
     for beat in ep.load_beats():
         click.echo(f"  beat {beat.rank}: {beat.title}")
@@ -111,12 +117,13 @@ def publish(ctx: Context, short: str, urls: tuple[str, ...]) -> None:
 @click.option("--id", "episode_id", help="Episode id (default: derived from the URL or file).")
 @click.option("--beat", default=1, show_default=True)
 @transcript_option
+@video_option
 @click.pass_obj
 @guarded
 def run(ctx: Context, source: str, episode_id: str | None, beat: int,
-        transcript_file: Path | None) -> None:
+        transcript_file: Path | None, video_file: Path | None) -> None:
     """Chain every step up to the next approval. Run it again after approving."""
-    click.echo(pipeline.run(ctx, source, episode_id, beat, transcript_file))
+    click.echo(pipeline.run(ctx, source, episode_id, beat, transcript_file, video_file))
 
 
 def _serve(ctx: Context, port: int, open_browser: bool) -> None:

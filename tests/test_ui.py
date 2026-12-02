@@ -67,6 +67,7 @@ def test_whole_short_can_be_driven_from_the_browser(ctx, source, ui):
     for expected in ("Approval 1", "Test short", "Reference pack", "exterior_side", "s04",
                      "Beats from this episode", "Approve and continue"):
         assert expected in body
+    assert "Sample frames" not in body, "frame steps are listed only with a video"
     assert "<li class='done'><b>✓</b><span>4</span>" in body
     assert "<li class='pending gate'>" in body and "<li class='todo'><b>○</b><span>6</span>" in body
 
@@ -264,3 +265,18 @@ def test_video_model_can_be_chosen_on_the_dashboard(ctx, ui):
 
     status, body, _ = ui.post("/video-model", model="made-up")
     assert "Unknown video model" in body and ctx.cfg.video.model == "veo-3.1-lite"
+
+
+def test_start_with_an_episode_video_for_reference_frames(ctx, source, ui, tmp_path):
+    from airshorts import ffmpeg
+
+    assert "name='video'" in ui.get("/")[1]
+    assert "No video file at" in ui.post("/run", source=source, video="/nope.mp4")[1]
+    assert not ctx.db.shorts()
+
+    video = tmp_path / "episode.mp4"
+    ffmpeg.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=12:d=6", "-pix_fmt", "yuv420p", video)
+    ui.post("/run", source=source, video=str(video))
+    body = ui.get(f"/short/{SHORT}")[1]
+    assert "Sample frames from the episode video" in body and "Match frames to shots" in body
+    assert ctx.short(SHORT).episode.frames_index.exists()
