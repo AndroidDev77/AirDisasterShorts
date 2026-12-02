@@ -1,4 +1,8 @@
-"""fal: one account for keyframe stills, video clips and ElevenLabs narration."""
+"""fal: keyframe stills, video clips and ElevenLabs narration.
+
+A video model that runs on OpenRouter is handed to that client. Its keyframe is still uploaded
+to fal first, because OpenRouter takes the first frame as a public link.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +25,8 @@ def _transient(e: Exception) -> bool:
 
 
 class FalMedia(Media):
-    def __init__(self, cfg, db, client=None, download: Callable[[str], bytes] | None = None):
+    def __init__(self, cfg, db, client=None, download: Callable[[str], bytes] | None = None,
+                 openrouter=None):
         super().__init__(cfg, db)
         if client is None:
             import fal_client  # reads FAL_KEY from the environment
@@ -30,6 +35,14 @@ class FalMedia(Media):
         self.client = client
         self.download = download or self._download
         self._uploads: dict[str, str] = {}
+        self._openrouter = openrouter
+
+    def openrouter(self):
+        if self._openrouter is None:
+            from .openrouter import OpenRouterVideo  # reads OPENROUTER_API_KEY
+
+            self._openrouter = OpenRouterVideo()
+        return self._openrouter
 
     @staticmethod
     def _download(url: str) -> bytes:
@@ -65,6 +78,11 @@ class FalMedia(Media):
     def _start_video(self, job: VideoJob):
         c = self.cfg.video
         m = c.profile()
+        if m.provider == "openrouter":
+            client = self.openrouter()  # fails here, before any upload, when the key is missing
+            return client.start(m.openrouter_body(
+                job.prompt, self._upload(job.image), job.seconds, resolution=c.resolution,
+                aspect_ratio=c.aspect_ratio, extra=c.extra_args))
         args = m.arguments(job.prompt, self._upload(job.image), job.seconds,
                            resolution=c.resolution, aspect_ratio=c.aspect_ratio,
                            extra=c.extra_args)

@@ -16,6 +16,7 @@ Python 3.11 or newer, plus `ffmpeg` and `ffprobe` on your PATH.
 pip install -e ".[local]"      # [local] adds faster-whisper and yt-dlp
 export ANTHROPIC_API_KEY=...   # Claude
 export FAL_KEY=...             # fal
+export OPENROUTER_API_KEY=...  # only for a video model on OpenRouter
 cp config.example.toml airshorts.toml
 ```
 
@@ -176,15 +177,22 @@ start a new short. Limits and counts are under `[frames]` in `airshorts.toml`.
 
 ## Video model
 
-Each keyframe is animated by one image-to-video model on fal. Pick it on the web app's
-dashboard or with `[video] model` in `airshorts.toml`:
+Each keyframe is animated by one image-to-video model, on fal or on OpenRouter. Pick it on
+the web app's dashboard or with `[video] model` in `airshorts.toml`. Prices are for a silent
+720p clip:
 
-| Name | Price (silent clip) | Clip lengths |
-| --- | --- | --- |
-| `kling-2.6-pro` (default) | $0.07 per second | 5 or 10 seconds |
-| `seedance-2.0-fast` | $0.2419 per second | 4 to 15 seconds |
-| `veo-3.1-lite` | $0.03 per second at 720p | 4, 6 or 8 seconds |
-| `hailuo-2.3-standard` | $0.28 per 6-second clip, $0.56 per 10-second clip | 6 or 10 seconds |
+| Name | Runs on | Price | Clip lengths |
+| --- | --- | --- | --- |
+| `kling-2.6-pro` (default) | fal | $0.07 per second | 5 or 10 seconds |
+| `seedance-2.0-fast` | fal | $0.2419 per second | 4 to 15 seconds |
+| `veo-3.1-lite` | fal | $0.03 per second at 720p | 4, 6 or 8 seconds |
+| `hailuo-2.3-standard` | fal | $0.28 per 6-second clip, $0.56 per 10-second clip | 6 or 10 seconds |
+| `openrouter-grok-imagine-video-1.5-lite` | OpenRouter | $0.03 per second plus $0.01 per clip | 1 to 15 seconds |
+| `openrouter-seedance-2.0-mini` | OpenRouter | $0.0756 per second | 4 to 15 seconds |
+| `openrouter-wan-3.0` | OpenRouter | $0.10 per second | 2 to 30 seconds |
+| `openrouter-seedance-2.0-fast` | OpenRouter | $0.121 per second | 4 to 15 seconds |
+| `openrouter-seedance-2.5-flash` | OpenRouter | $0.1512 per second | 4 to 30 seconds |
+| `openrouter-seedance-2.5` | OpenRouter | $0.2311 per second | 4 to 30 seconds |
 
 Each model is sent its own argument names, and the cost log and spending cap use its price.
 A shot gets the shortest clip that covers it and FFmpeg trims the rest, so a 6-second shot
@@ -194,7 +202,21 @@ A choice made in the web app is saved in `data/settings.json` and takes over fro
 configuration file. It applies to clips generated from then on.
 
 Any other fal image-to-video endpoint can be given by its id, with `price_per_second`,
-`min_seconds` and `max_seconds` beside it; it is sent Seedance's argument names.
+`min_seconds` and `max_seconds` beside it; it is sent Seedance's argument names. For another
+OpenRouter model, give its slug and add `provider = "openrouter"`.
+
+### OpenRouter
+
+An OpenRouter model needs `OPENROUTER_API_KEY` in the environment and credit on that account
+(OpenRouter adds a 5.5% fee when you buy credit, which the prices above leave out). `FAL_KEY`
+is still needed: fal draws the stills and the narration, and the keyframe is uploaded to fal
+so OpenRouter can fetch it as the clip's first frame.
+
+OpenRouter bills Seedance by frame size, so its "from" prices are for 480p and the 720p
+prices above are higher. The spending cap is checked against the prices above before a clip
+is submitted, and the cost log then records what OpenRouter reports it charged. OpenRouter
+may charge for a job that fails, and such a charge is not in the log. Kling is not offered on
+OpenRouter.
 
 ## Visual style
 
@@ -236,6 +258,9 @@ The first paid run (December 2026) confirmed the fal argument names, the model i
 - The video models' argument names, clip lengths and prices were read from fal's public
   schemas and model pages on 2026-12-02. Only Seedance has been run for real; Kling, Veo and
   Hailuo have not, so watch the first clip from each.
+- OpenRouter: the request, the job statuses and the prices were read from its video guide,
+  API reference and public model catalog on 2026-12-02. No OpenRouter clip has been generated
+  yet. In particular, whether it accepts a fal upload link as the first frame is untested.
 - The Wikipedia cross-check from a cloud server: Wikipedia answered 429 there, and the facts
   stayed "unverified". Put report text in `sources/` to check against instead.
 

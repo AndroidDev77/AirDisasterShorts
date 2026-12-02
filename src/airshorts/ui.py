@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 import threading
@@ -399,7 +400,11 @@ class App:
             f"<option value='{escape(m.key)}'{' selected' if m.key == current.key else ''}>"
             f"{escape(m.label)}: {escape(m.price_note())}, clips of "
             f"{escape(seconds_note(m.seconds))}</option>" for m in models)
-        return ("<div class='card'><h2>Video model</h2>" + self.form(
+        missing_key = (current.provider == "openrouter" and not self.ctx.cfg.offline
+                       and not os.environ.get("OPENROUTER_API_KEY"))
+        warning = ("<p class='mute'><b>This model runs on OpenRouter and OPENROUTER_API_KEY is "
+                   "not set, so clips will fail until it is.</b></p>") if missing_key else ""
+        return ("<div class='card'><h2>Video model</h2>" + warning + self.form(
             "/video-model",
             f"<div class='row'><div><select name='model'>{options}</select></div>"
             "<div><button>Use this model</button></div></div>"

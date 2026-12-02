@@ -6,6 +6,7 @@ import json
 import os
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -33,9 +34,11 @@ class ImageConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
-    # A short name from video_models.py (kling-2.6-pro, veo-3.1-lite, seedance-2.0-fast,
-    # hailuo-2.3-standard) or any fal image-to-video endpoint id.
+    # A short name from video_models.py (kling-2.6-pro, openrouter-seedance-2.5, ...) or the
+    # id of any other image-to-video model on fal or OpenRouter.
     model: str = "kling-2.6-pro"
+    # Where an unlisted model runs: "fal" or "openrouter". A known model brings its own.
+    provider: Literal["fal", "openrouter"] = "fal"
     resolution: str = "720p"
     aspect_ratio: str = "9:16"
     # These three describe an endpoint that is not one of the known models. A known model
@@ -51,7 +54,7 @@ class VideoConfig(BaseModel):
         if known:
             return known
         return VideoModel(  # an unlisted endpoint is assumed to take Seedance's arguments
-            key=self.model, label=self.model, model=self.model,
+            key=self.model, label=self.model, model=self.model, provider=self.provider,
             seconds=list(range(self.min_seconds, self.max_seconds + 1)),
             takes_resolution=True, takes_aspect_ratio=True, args={"generate_audio": False},
             price_per_second=self.price_per_second)
