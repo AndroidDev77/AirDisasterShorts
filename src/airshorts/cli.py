@@ -1,0 +1,203 @@
+"""Command line: ingest, script, render, review, publish, and run to chain them."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import click
+
+from . import pipeline
+from .config import load_config
+from .context import Context, build_context
+from .db import BudgetExceeded
+from .steps.render import Held
+
+
+@click.group()
+@click.option("--config", "config_path", type=click.Path(exists=True, path_type=Path),
+              help="Configuration file (default: ./airshorts.toml).")
+@click.option("--offline", is_flag=True,
+              help="Use built-in stand-ins for Claude, fal and Whisper. No keys, no cost.")
+@click.pass_context
+def main(click_ctx: click.Context, config_path: Path | None, offline: bool) -> None:
+    """Turn a documentary episode into a 60-90 second all-AI short."""
+    cfg = load_config(config_path, offline=offline or None)
+    click_ctx.obj = build_context(cfg, log=click.echo)
+
+
+def guarded(fn):
+    """Turn the pipeline's expected stops into a clear message and exit code."""
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (Held, pipeline.NotApproved) as e:
+            click.echo(f"Waiting on you: {e}")
+            sys.exit(2)
+        except BudgetExceeded as e:
+            click.echo(f"Stopped: {e}", err=True)
+            sys.exit(3)
+        except KeyError as e:
+            raise click.ClickException(str(e.args[0])) from e
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
+@main.command()
+@click.argument("source")
+@click.option("--id", "episode_id", help="Episode id (default: derived from the URL or file).")
+@click.pass_obj
+@guarded
+def ingest(ctx: Context, source: str, episode_id: str | None) -> None:
+    """Steps 1-3: fetch the transcript, extract the case file, cross-check it."""
+    ep = pipeline.ingest(ctx, source, episode_id)
+    click.echo(f"Episode {ep.id} is ready: {ep.dir}")
+    for beat in ep.load_beats():
+        click.echo(f"  beat {beat.rank}: {beat.title}")
+
+
+@main.command()
+@click.argument("episode")
+@click.option("--beat", default=1, show_default=True, help="Which ranked beat to build on.")
+@click.option("--short", "short_id", help="Continue an existing short instead of starting one.")
+@click.pass_obj
+@guarded
+def script(ctx: Context, episode: str, beat: int, short_id: str | None) -> None:
+    """Steps 4-5: write the script and shot list, build the reference pack."""
+    short = pipeline.script(ctx, episode, beat, short_id)
+    click.echo(f"{short.id} is waiting on approval 1. Run `airshorts review`.")
+
+
+@main.command()
+@click.argument("short")
+@click.pass_obj
+@guarded
+def render(ctx: Context, short: str) -> None:
+    """Steps 6-11: narration, keyframes, clips, checks and assembly."""
+    result = pipeline.render(ctx, short)
+    click.echo(f"{result.id} is waiting on approval 2: {result.final}")
+
+
+@main.command()
+@click.argument("short")
+@click.option("--url", "urls", multiple=True, metavar="PLATFORM=URL",
+              help="Record where it was posted, e.g. --url youtube=https://...")
+@click.pass_obj
+@guarded
+def publish(ctx: Context, short: str, urls: tuple[str, ...]) -> None:
+    """Step 12: write the upload metadata and record post URLs."""
+    pairs = {}
+    for item in urls:
+        platform, sep, url = item.partition("=")
+        if not sep:
+            raise click.BadParameter(f"expected PLATFORM=URL, got {item!r}")
+        pairs[platform] = url
+    result = pipeline.publish(ctx, short, pairs)
+    click.echo(f"Upload {result.final} by hand with the title, description and tags in "
+               f"{result.publish}.\nMark it as AI-generated on the platform, then record the "
+               f"link with: airshorts publish {short} --url youtube=<link>")
+
+
+@main.command()
+@click.argument("source")
+@click.option("--id", "episode_id", help="Episode id (default: derived from the URL or file).")
+@click.option("--beat", default=1, show_default=True)
+@click.pass_obj
+@guarded
+def run(ctx: Context, source: str, episode_id: str | None, beat: int) -> None:
+    """Chain every step up to the next approval. Run it again after approving."""
+    click.echo(pipeline.run(ctx, source, episode_id, beat))
+
+
+@main.command()
+@click.option("--port", default=8765, show_default=True)
+@click.pass_obj
+def review(ctx: Context, port: int) -> None:
+    """Open the local review page with approve and reject buttons."""
+    from .review import make_server
+
+    server, _ = make_server(ctx, port)
+    click.echo(f"Review page: http://127.0.0.1:{port}/  (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+@main.command()
+@click.argument("short")
+@click.option("--note", default="")
+@click.pass_obj
+@guarded
+def approve(ctx: Context, short: str, note: str) -> None:
+    """Approve whatever SHORT is waiting on, without the review page."""
+    click.echo(f"Approval {pipeline.approve(ctx, short, note)} given for {short}.")
+
+
+@main.command()
+@click.argument("short")
+@click.option("--note", default="", help="What to change.")
+@click.option("--shots", default="", help="Final cut only: shots to redo, e.g. s03,s07.")
+@click.pass_obj
+@guarded
+def reject(ctx: Context, short: str, note: str, shots: str) -> None:
+    """Reject whatever SHORT is waiting on."""
+    ids = [s.strip() for s in shots.split(",") if s.strip()]
+    gate = pipeline.reject(ctx, short, note, ids)
+    click.echo(f"Approval {gate} rejected for {short}. Run it again to redo the work.")
+
+
+@main.command()
+@click.argument("short")
+@click.argument("shot_id")
+@click.option("--accept", "action", flag_value="accept", help="Keep the held shot as it is.")
+@click.option("--retry", "action", flag_value="retry", help="Give it a fresh set of attempts.")
+@click.option("--note", default="", help="With --retry: what to fix.")
+@click.pass_obj
+@guarded
+def shot(ctx: Context, short: str, shot_id: str, action: str | None, note: str) -> None:
+    """Decide what happens to a shot that failed its checks three times."""
+    if action is None:
+        raise click.UsageError("Pass --accept or --retry.")
+    target = ctx.short(short)
+    if action == "accept":
+        pipeline.accept_shot(ctx, target, shot_id)
+    else:
+        pipeline.retry_shots(ctx, target, [shot_id], note)
+    click.echo(f"{shot_id}: {action}. Run `airshorts render {short}` to continue.")
+
+
+@main.command()
+@click.argument("short", required=False)
+@click.pass_obj
+def status(ctx: Context, short: str | None) -> None:
+    """Show each short's steps, shots, approvals and spend."""
+    rows = [ctx.db.short(short)] if short else ctx.db.shorts()
+    if not rows or rows[0] is None:
+        click.echo("No shorts found.")
+        return
+    for row in rows:
+        sid = row["id"]
+        gates = ", ".join(f"approval {g}: {ctx.db.approval_status(sid, g) or 'not reached'}"
+                          for g in (1, 2))
+        click.echo(f"{sid}  (${ctx.db.spent(sid):.2f} spent)  {gates}")
+        for step in ctx.db.steps(row["episode_id"]) + ctx.db.steps(sid):
+            detail = f"  {step['detail']}" if step["detail"] else ""
+            click.echo(f"  {step['step']:<13}{step['status']}{detail}")
+        shots = ctx.db.shot_rows(sid)
+        if shots:
+            click.echo("  shots: " + " ".join(f"{s['shot_id']}={s['status']}" for s in shots))
+
+
+@main.command()
+@click.argument("short", required=False)
+@click.pass_obj
+def costs(ctx: Context, short: str | None) -> None:
+    """Print the cost log: one line per API call."""
+    total = 0.0
+    for c in ctx.db.costs(short):
+        total += c["cost_usd"]
+        cached = " (cached)" if c["cached"] else ""
+        click.echo(f"{c['ts']}  {c['short_id'] or c['episode_id']:<16}{c['step']:<13}"
+                   f"{c['model']:<44}{c['units']:>9.0f} {c['unit']:<7}${c['cost_usd']:.4f}{cached}")
+    click.echo(f"Total: ${total:.2f}")

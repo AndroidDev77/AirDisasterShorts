@@ -1,0 +1,47 @@
+# Copy to airshorts.toml and edit. Every value below is the default.
+
+data_dir = "data"                # episodes/, state.db and the API cache live here
+sounds_dir = "sounds"            # music/ and sfx/, see the README
+spending_cap_per_short = 40.0    # USD; the run stops before a call that would pass it
+offline = false                  # true = stand-ins for every API, for trying the workflow
+
+[llm]
+model = "claude-opus-5-5"
+effort = "high"
+input_price = 4.0                # USD per million tokens
+output_price = 20.0
+
+[image]
+model = "fal-ai/nano-banana-pro"
+edit_model = "fal-ai/nano-banana-pro/edit"   # used when reference images are attached
+price_per_image = 0.15
+
+[video]
+# Seedance 2.0 tiers on fal: mini $0.1547, fast $0.2419, standard $0.3034 per second at 720p.
+model = "bytedance/seedance-2.0/fast/image-to-video"
+resolution = "720p"
+price_per_second = 0.2419
+
+[voice]
+model = "fal-ai/elevenlabs/tts/eleven-v3"
+voice = "Brian"
+price_per_1k_chars = 0.10
+
+[whisper]
+model = "small.en"
+device = "auto"
+
+[script]
+min_words = 150
+max_words = 215
+max_rewrites = 2
+
+[output]
+width = 1080
+height = 1920
+fps = 30
+min_runtime = 60
+max_runtime = 90
+
+[checks]
+max_attempts = 3

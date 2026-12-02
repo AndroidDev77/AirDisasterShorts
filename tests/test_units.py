@@ -1,0 +1,126 @@
+import pytest
+
+from airshorts.captions import ass_time, build_ass, chunk_words, event_times
+from airshorts.clients.base import cache_key, retry
+from airshorts.config import OutputConfig, load_config
+from airshorts.db import DB, BudgetExceeded, Scope
+from airshorts.models import CaseFile, Claim, Crosscheck, FactCheck, Shot, Word
+from airshorts.steps.narration import align_words, time_shots
+from airshorts.steps.script import blocking_problems
+from airshorts.steps.transcript import episode_id_for, parse_json3
+
+
+def test_config_defaults_and_overrides(tmp_path):
+    path = tmp_path / "airshorts.toml"
+    path.write_text('spending_cap_per_short = 12.5\n[video]\nmodel = "x/mini"\n')
+    cfg = load_config(path)
+    assert cfg.spending_cap_per_short == 12.5
+    assert cfg.video.model == "x/mini"
+    assert cfg.llm.model == "claude-opus-5-5"
+    assert not cfg.offline and load_config(path, offline=True).offline
+
+
+def test_episode_ids():
+    assert episode_id_for("https://www.youtube.com/watch?v=AbC_123") == "abc-123"
+    assert episode_id_for("https://example.com/shows/Flight-204/") == "flight-204"
+    assert episode_id_for("/tmp/My Episode.txt") == "my-episode"
+
+
+def test_parse_json3_word_timed_and_plain():
+    data = {"events": [
+        {"tStartMs": 1000, "dDurationMs": 2000, "segs": [
+            {"utf8": "both"}, {"utf8": " engines", "tOffsetMs": 500}]},
+        {"tStartMs": 3000, "dDurationMs": 1000, "segs": [{"utf8": "\n"}]},
+        {"tStartMs": 4000, "dDurationMs": 2000, "segs": [{"utf8": "fall silent"}]},
+    ]}
+    words = parse_json3(data)
+    assert [w.w for w in words] == ["both", "engines", "fall", "silent"]
+    assert [w.start for w in words] == [1.0, 1.5, 4.0, 5.0]
+    assert words[0].end == 1.5 and words[-1].end == 6.0
+
+
+def test_align_words_keeps_script_spelling_and_fills_gaps():
+    heard = [Word(w="Flight", start=0.0, end=0.4), Word(w="two", start=0.5, end=0.7),
+             Word(w="oh", start=0.7, end=0.9), Word(w="four", start=0.9, end=1.2),
+             Word(w="climbs.", start=1.4, end=2.0)]
+    words = align_words(["Flight", "204", "climbs"], heard, duration=2.5)
+    assert [w.w for w in words] == ["Flight", "204", "climbs"]
+    assert (words[0].start, words[0].end) == (0.0, 0.4)
+    assert (words[1].start, words[1].end) == (0.5, 1.2)  # spans what Whisper heard instead
+    assert words[2].start == 1.4
+    assert all(a.start <= b.start for a, b in zip(words, words[1:], strict=False))
+
+
+def test_align_words_with_nothing_heard_spreads_over_audio():
+    words = align_words(["a", "b", "c", "d"], [], duration=4.0)
+    assert [w.start for w in words] == [0.0, 1.0, 2.0, 3.0]
+
+
+def test_time_shots_cuts_between_lines():
+    shots = [Shot(id="s01", script_line="one two"), Shot(id="s02", script_line="three")]
+    words = [Word(w="one", start=0.2, end=0.5), Word(w="two", start=0.6, end=1.0),
+             Word(w="three", start=1.4, end=2.0)]
+    time_shots(shots, words, total=2.5)
+    assert (shots[0].start, shots[0].duration) == (0.0, 1.2)
+    assert (shots[1].start, shots[1].duration) == (1.2, 1.3)
+
+
+def test_captions_one_event_per_word_on_its_timing():
+    words = [Word(w="Both", start=0.0, end=0.3), Word(w="engines", start=0.35, end=0.8),
+             Word(w="stop.", start=0.9, end=1.3), Word(w="Then", start=2.0, end=2.2)]
+    assert [len(c) for c in chunk_words(words, 3)] == [3, 1]
+    ass = build_ass(words, OutputConfig())
+    events = event_times(ass)
+    assert [round(start, 2) for start, _ in events] == [0.0, 0.35, 0.9, 2.0]
+    assert events[2][1] == pytest.approx(1.45)  # held briefly, never into the next group
+    assert ass_time(3725.5) == "1:02:05.50"
+    assert "PlayResY: 1920" in ass
+
+
+def test_blocking_problems_covers_unsupported_and_disputed_claims():
+    check = FactCheck(claims=[
+        Claim(claim="96 aboard", field="casualties.aboard", supported=True),
+        Claim(claim="nobody died", field="casualties.fatalities", supported=True),
+        Claim(claim="the captain said mayday", field="none", supported=False)])
+    problems = blocking_problems(check, ["casualties.fatalities"])
+    assert len(problems) == 2
+    assert blocking_problems(check, []) == [problems[1]]
+
+
+def test_case_file_round_trips_with_from_and_to():
+    raw = {"flight": "CA204", "date": "1998-03-03",
+           "aircraft": {"type": "M300", "airline": "Coastal", "livery_notes": "", "engines": 2},
+           "route": {"from": "A", "to": "B"}, "casualties": {"aboard": 1, "fatalities": 0},
+           "crosscheck": [{"field": "date", "status": "mismatch", "source": "u"}]}
+    case = CaseFile.model_validate(raw)
+    assert case.route.origin == "A" and '"from": "A"' in case.dump()
+    assert case.mismatched_fields() == ["date"]
+    assert Crosscheck(field="x", status="unverified").source == ""
+
+
+def test_spending_cap_is_per_short(tmp_path):
+    db = DB(tmp_path / "s.db")
+    scope = Scope("ep", "ep-01")
+    db.record_cost(scope, "clips", "fal", "m", 10, "second", 9.0)
+    db.check_budget(scope, 0.9, cap=10.0)
+    with pytest.raises(BudgetExceeded, match="cap is \\$10.00"):
+        db.check_budget(scope, 1.5, cap=10.0)
+    db.check_budget(Scope("ep"), 99.0, cap=10.0)  # episode-level work is logged, not capped
+    assert db.spent("ep-01") == 9.0 and db.episode_spent("ep") == 0.0
+
+
+def test_retry_backs_off_on_transient_errors_only():
+    delays, calls = [], []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise ConnectionError("reset")
+        return "ok"
+
+    assert retry(flaky, lambda e: isinstance(e, ConnectionError), sleep=delays.append) == "ok"
+    assert delays == [1.0, 2.0]
+    with pytest.raises(ValueError):
+        retry(lambda: (_ for _ in ()).throw(ValueError()), lambda e: False, sleep=delays.append)
+    assert cache_key("m", {"b": 1, "a": 2}) == cache_key("m", {"a": 2, "b": 1})
+    assert cache_key("m", "p", "0") != cache_key("m", "p", "1")

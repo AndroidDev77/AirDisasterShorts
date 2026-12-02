@@ -1,3 +1,133 @@
 # Air Disaster Shorts
 
-Turns an air-accident documentary episode into a 60-90 second all-AI short.
+A command-line tool that turns one air-accident documentary episode into a 60-90 second
+vertical short in which every shot is AI-generated.
+
+Claude reads the transcript, writes the case file, script, shot list and prompts, and checks
+frames. fal generates the stills, the Seedance clips and the ElevenLabs narration. Everything
+else runs on your machine with FFmpeg, Whisper and SQLite. You approve twice: the script and
+aircraft reference pack before any video is generated, and the final cut before publishing.
+
+## Install
+
+Python 3.11 or newer, plus `ffmpeg` and `ffprobe` on your PATH.
+
+```bash
+pip install -e ".[local]"      # [local] adds faster-whisper and yt-dlp
+export ANTHROPIC_API_KEY=...   # Claude
+export FAL_KEY=...             # fal
+cp config.example.toml airshorts.toml
+```
+
+## Try it without keys
+
+`--offline` swaps Claude, fal, Whisper and Wikipedia for built-in stand-ins. It costs nothing
+and produces real files, so you can walk through the whole workflow first. The video is test
+patterns and the case is an invented flight.
+
+```bash
+airshorts --offline run https://example.com/any-url
+airshorts --offline review          # approve in the browser, or: airshorts --offline approve <short>
+airshorts --offline run https://example.com/any-url
+```
+
+## A real run
+
+```bash
+airshorts run <episode-url>     # steps 1-5, then stops for approval 1
+airshorts review                # http://127.0.0.1:8765, approve or reject
+airshorts run <episode-url>     # steps 6-11, then stops for approval 2
+airshorts review
+airshorts run <episode-url>     # step 12: writes publish.json
+```
+
+`run` always picks up where the last run stopped. The source can also be a local file: a
+transcript (`.txt`, `.json`, YouTube `.json3`) or audio/video for Whisper to transcribe.
+
+| Command | Does |
+| --- | --- |
+| `ingest <url>` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
+| `script <episode> [--beat N]` | 4 write script and shot list, 5 build the reference pack |
+| `render <short>` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
+| `review` | the local review page |
+| `approve <short>` / `reject <short> [--note ..] [--shots s03,s07]` | the same decisions from the terminal |
+| `shot <short> <shot> --accept` or `--retry` | decide a shot that failed three attempts |
+| `publish <short> [--url youtube=...]` | 12 write upload metadata, record post URLs |
+| `run <url>` | chain everything up to the next approval |
+| `status [short]`, `costs [short]` | step, shot and approval state; the cost log |
+
+## How it behaves
+
+- **Transcript firewall.** The script step is given the case file and beats only, so the
+  script is written fresh. A test asserts the transcript never reaches those prompts.
+- **Fact check.** Every script claim is matched to a case file field. Unsupported claims, and
+  claims on a field the cross-check disputes, send the script back for a rewrite (twice at
+  most, then the step fails with the reasons).
+- **Narration first.** Shot timings come from the real narration, so each clip is requested at
+  the next whole second above its shot (4 second minimum) and trimmed locally.
+- **Checks.** Free local checks (ffprobe, black and frozen frames) run first. Only clips that
+  pass go to the paid vision check, which compares three frames with the reference pack. A
+  technical failure regenerates the clip; a visual failure regenerates keyframe and clip.
+- **Retry limit.** A shot gets three attempts, then is held for you. Failed attempts are kept
+  in `attempts/`.
+- **Rejecting.** Rejecting approval 1 with a note rewrites the script with that note.
+  Rejecting approval 2 with shots ticked sends only those shots back to step 8.
+- **Resumable.** SQLite records every step and shot. Each step skips itself when it is done
+  and its output file still exists; delete an output to redo that step.
+- **Caching.** API results are stored under a hash of the model and inputs. Rerunning with
+  unchanged prompts costs nothing. Retries use a new key, so they are fresh generations.
+- **Spending cap.** Before each paid call the logged spend for the short plus the cost of the
+  call is compared with `spending_cap_per_short`. The run stops if it would go over. Raise
+  the cap and run again to continue.
+- **Cost log.** Every call is logged with its units and cost: `airshorts costs <short>`.
+- **No text from the model.** Flight number, date and place are drawn by FFmpeg from each
+  shot's `overlay`; prompts forbid readable text, maps and graphic content.
+
+## Files
+
+```
+data/
+  state.db                 run state and cost log
+  cache/                   API results by hash
+  episodes/<episode-id>/
+    transcript.json  case.json  beats.json
+    refs/                  reference stills; put real photos in refs/input/ to guide them
+    sources/               optional *.txt report text to cross-check against (else Wikipedia)
+    shorts/<short-id>/
+      script.md  shots.json  narration.wav  words.json
+      keyframes/  clips/  attempts/  checks.json  final.mp4  publish.json
+```
+
+`shots.json` is what gets narrated and generated. To change a line or a prompt by hand, edit
+it there before approving. To redo a reference still, delete it and run `script` again.
+
+## Sound library
+
+Optional. Put licensed audio under `sounds/`:
+
+```
+sounds/music/*.mp3|wav           one bed per short, looped under the voice
+sounds/sfx/<setting>*.mp3|wav    ambience per setting: exterior, cockpit, cabin, ground, investigation
+```
+
+Without it the final cut has narration only. Any audio the video model returns is discarded.
+
+## Not verified yet
+
+This was built and tested without API keys, against stand-ins. Before the first paid run,
+check these against fal's model pages and adjust `airshorts.toml`:
+
+- The argument names sent to each fal model (`src/airshorts/clients/fal.py`), in particular
+  Seedance's `duration`, `resolution` and `generate_audio`, and `image_urls` on the image model.
+- The image model ids and `price_per_image`, and the ElevenLabs `voice` name.
+
+Anything a model needs beyond the defaults can be added with `extra_args` in its config
+section. Uploading through the YouTube and TikTok APIs is not built; publishing is manual.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest          # needs ffmpeg; runs the full pipeline against the stand-ins
+ruff check src tests
+```

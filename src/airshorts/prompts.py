@@ -1,0 +1,161 @@
+"""Prompt templates for every Claude call."""
+
+from __future__ import annotations
+
+SYSTEM = (
+    "You work on a pipeline that turns air-accident documentary episodes into short, factual, "
+    "respectful vertical videos. Real people died in many of these accidents. Accuracy and "
+    "restraint matter more than drama. Never invent facts, quotes or dialogue."
+)
+
+CASE = """Below is the transcript of a documentary episode about one air accident.
+
+Extract the case file: the facts later steps will rely on. Use only what the transcript states. \
+Where the transcript does not give a value, use an empty string or 0 rather than guessing. \
+Dates are YYYY-MM-DD and timeline times are HH:MM (local time as given, or elapsed time if \
+that is all the episode offers). `livery_notes` describes the aircraft's paint scheme as the \
+episode shows or describes it, for use as an image reference.
+
+Also pick the beats: the three to six moments that would make the strongest 60-90 second \
+short, ranked from 1 (strongest). Each beat has a title, a two-sentence summary and a \
+one-line hook. Write the summary and hook in your own words, not the narrator's.
+
+<transcript>
+{transcript}
+</transcript>"""
+
+CROSSCHECK = """Compare the case file extracted from a documentary with independent reference \
+text about the same accident.
+
+For each of these fields, report whether the reference agrees: flight, date, aircraft.type, \
+aircraft.airline, aircraft.engines, route.from, route.to, casualties.aboard, \
+casualties.fatalities, cause_chain. Status is "match" when the reference confirms the value, \
+"mismatch" when it states something different, and "unverified" when it does not address the \
+field. Put the conflicting reference value in `note` for a mismatch. Set `source` to \
+{source!r} for every entry.
+
+<case_file>
+{case}
+</case_file>
+
+<reference>
+{reference}
+</reference>"""
+
+SCRIPT = """Write the narration for a 60-90 second vertical short about this accident.
+
+You have the case file and the chosen angle only. You have not seen the documentary, and the \
+script must be written fresh from these facts.
+
+Rules:
+- {min_words} to {max_words} words in total, as {min_lines} to {max_lines} lines. Each line is \
+one shot: one or two sentences, 9 to 18 words, speakable in 4 to 8 seconds.
+- Open on the hook. End on the cause and what changed afterwards.
+- Every factual claim must come from the case file. No invented dialogue, quotes, thoughts or \
+sensory detail presented as fact.
+- Plain, calm, present-tense narration. No sensationalism, and nothing graphic about injuries \
+or deaths.
+- Write numbers the way a narrator would say them.
+{blocked}{feedback}
+<case_file>
+{case}
+</case_file>
+
+<angle>
+{beat}
+</angle>"""
+
+SCRIPT_BLOCKED = (
+    "- These case file fields disagree with an independent source, so do not state them at "
+    "all: {fields}.\n"
+)
+
+SCRIPT_FEEDBACK = "\nThe previous draft was rejected. Fix this:\n{feedback}\n"
+
+FACTCHECK = """Check a narration script against its case file.
+
+List every factual claim the script makes. For each, give the case file field that supports \
+it as a dotted path (for example casualties.fatalities, aircraft.type, timeline, cause_chain) \
+and whether the case file actually supports it. A claim with no support in the case file is \
+`supported: false` with `field` set to "none". Be strict: a number, name, date or sequence of \
+events that differs from the case file is unsupported.
+
+<case_file>
+{case}
+</case_file>
+
+<script>
+{script}
+</script>"""
+
+SHOTS = """Plan one shot for each numbered narration line of a vertical (9:16) short. Every \
+shot is an AI-generated still that an image-to-video model then animates for 4 to 8 seconds.
+
+For each line return:
+- `line`: the line number.
+- `setting`: exterior, cockpit, cabin, ground or investigation.
+- `image_prompt`: a complete description of the still. Name the aircraft type, airline livery, \
+engine count and placement, time of day, weather, camera position and lens feel. Photoreal \
+documentary style, vertical framing.
+- `motion_prompt`: what moves, and one simple camera move. Keep it physically plausible.
+- `overlay`: short text for the editor to draw over the shot (flight number, date, place, \
+altitude), or an empty string. Use an overlay on the opening shot and wherever a place or \
+time needs establishing.
+
+Rules that follow from AI video:
+- No readable text anywhere in the image: no registrations, signs, instrument labels, \
+newspapers or documents. Facts in text form go in `overlay`.
+- No maps, route lines or diagrams. Establish location with a wide shot plus an overlay.
+- Restraint at impact. Do not show people in distress, injuries, bodies or the moment of \
+impact. Convey it with exterior, distant or aftermath shots.
+- No identifiable real people. Crew and passengers are seen from behind, in silhouette or as \
+hands on controls.
+- Vary the setting and framing so consecutive shots do not look alike.
+
+<case_file>
+{case}
+</case_file>
+
+<lines>
+{lines}
+</lines>"""
+
+VISUAL = """You are checking one AI-generated video clip for a short about a real air accident.
+
+{ref_note}The last three images are frames from the start, middle and end of the clip.
+
+The aircraft must be: {aircraft}.
+The shot is meant to show: {image_prompt}
+Setting: {setting}
+
+Fail the clip if any frame shows the wrong aircraft type, the wrong number or placement of \
+engines, a livery that clearly differs from the references, warped or melting geometry, extra \
+or missing wings or tail surfaces, garbled readable text, or graphic content. Ignore small \
+differences in lighting and angle. For shots with no aircraft in view, judge only warping, \
+garbled text and graphic content. List each problem briefly in `issues`."""
+
+TONE = """Review a finished short about a real air accident before a human approves it.
+
+Flag it if the script or any frame contains graphic content (injuries, bodies, people in \
+visible distress), invented dialogue or quotes, speculation presented as fact, or a tone that \
+is sensational or disrespectful to victims. List each problem in `issues`. The images are one \
+frame from each shot, in order.
+
+<script>
+{script}
+</script>"""
+
+PUBLISH = """Write the upload metadata for this short.
+
+- `title`: under 70 characters, factual, no clickbait and no all-caps.
+- `description`: two or three sentences naming the flight, date and cause, ending with the \
+line "Visuals are AI-generated reconstructions."
+- `tags`: 8 to 12 lowercase tags.
+
+<case_file>
+{case}
+</case_file>
+
+<script>
+{script}
+</script>"""

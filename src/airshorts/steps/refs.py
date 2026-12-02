@@ -1,0 +1,43 @@
+"""Step 5: build the aircraft reference pack, once per episode."""
+
+from __future__ import annotations
+
+from ..clients.base import ImageJob
+from ..context import Context
+from ..db import Scope
+from ..models import CaseFile
+from ..store import EpisodeDir
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+VIEWS = {
+    "exterior_side": "Side-on exterior view of the whole aircraft in level flight, clear sky",
+    "front_three_quarter": "Front three-quarter exterior view of the aircraft on final approach",
+    "cockpit": "Flight deck interior seen from behind the two pilot seats, no people",
+    "cabin": "Passenger cabin interior looking down the aisle, seats empty",
+}
+
+
+def ref_prompt(case: CaseFile, view: str) -> str:
+    a = case.aircraft
+    year = case.date[:4]
+    return (
+        f"{VIEWS[view]}. The aircraft is a {a.type} operated by {a.airline} in {year}, with "
+        f"{a.engines} engines. Livery: {a.livery_notes or 'period-correct airline livery'}. "
+        "Photoreal documentary reference photograph, accurate proportions, vertical 9:16 "
+        "framing. No readable text, registrations or logos with lettering."
+    )
+
+
+def build_refs(ctx: Context, ep: EpisodeDir) -> None:
+    """Generate whichever reference stills are missing.
+
+    Delete a still to have it redone. Real photos placed in refs/input/ are attached to the
+    request, which helps when the model gets the type or livery wrong.
+    """
+    case = ep.load_case()
+    inputs = sorted(p for p in ep.ref_inputs.glob("*") if p.suffix.lower() in IMAGE_EXTS) \
+        if ep.ref_inputs.exists() else []
+    jobs = [ImageJob(prompt=ref_prompt(case, view), out=ep.refs / f"{view}.png", refs=inputs)
+            for view in VIEWS if not (ep.refs / f"{view}.png").exists()]
+    if jobs:
+        ctx.media.images(Scope(ep.id), "refs", jobs)
