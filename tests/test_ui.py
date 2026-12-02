@@ -1,0 +1,200 @@
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import pytest
+from click.testing import CliRunner
+from helpers import needs_ffmpeg
+
+from airshorts import pipeline
+from airshorts.cli import main
+from airshorts.models import VisualVerdict
+from airshorts.ui import make_server
+
+pytestmark = needs_ffmpeg
+SHORT = "episode-one-01"
+
+
+def fetch(url, data=None, headers=None):
+    request = urllib.request.Request(
+        url, data=urllib.parse.urlencode(data, doseq=True).encode() if data else None,
+        headers=headers or {})
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read().decode(errors="replace"), response
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors="replace"), e
+
+
+class Client:
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.server, self.app = make_server(ctx, port=0)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def get(self, path, **kw):
+        return fetch(self.base + path, **kw)
+
+    def post(self, path, token=True, **form):
+        if token:
+            form["token"] = self.app.token
+        status, body, response = fetch(self.base + path, form)
+        self.app.jobs.wait()  # let the background run finish, then look at the page again
+        if status == 200:
+            return fetch(response.url)
+        return status, body, response
+
+
+@pytest.fixture
+def ui(ctx):
+    client = Client(ctx)
+    yield client
+    client.app.jobs.wait()
+    client.server.shutdown()
+
+
+def test_whole_short_can_be_driven_from_the_browser(ctx, source, ui):
+    status, body, _ = ui.get("/")
+    assert status == 200 and "Start a short" in body and "No shorts yet" in body
+
+    status, body, _ = ui.post("/run", source=source)
+    assert status == 200 and SHORT in body and "Waiting on approval 1" in body
+    assert "waiting on approval 1" in body, "the run log is shown on the dashboard"
+
+    status, body, _ = ui.get(f"/short/{SHORT}")
+    for expected in ("Approval 1", "Test short", "Reference pack", "exterior_side", "s04",
+                     "Beats from this episode", "Approve and continue"):
+        assert expected in body
+    assert "<li class='done'><b>✓</b><span>4</span>" in body
+    assert "<li class='pending gate'>" in body and "<li class='todo'><b>○</b><span>6</span>" in body
+
+    # Approving continues straight into the render, up to approval 2.
+    status, body, _ = ui.post("/decide", short=SHORT, action="approve", note="ok")
+    assert ctx.db.approval_status(SHORT, 1) == "approved"
+    status, body, _ = ui.get(f"/short/{SHORT}")
+    assert "Waiting on approval 2" in body and "<video" in body and "name='shots'" in body
+    assert "4 of 4 shots passed" not in body  # detail is only shown for unfinished steps
+    assert "From cache" in body and "clips" in body and "visual_check" in body
+    assert f"${ctx.db.spent(SHORT):.2f} of the $40.00 cap" in body
+
+    # Rejecting with shots ticked redoes just those shots and comes back to approval 2.
+    calls = ctx.media.calls
+    ui.post("/decide", short=SHORT, action="reject", note="wrong tail", shots=["s01", "s03"])
+    assert ctx.media.calls == calls + 4
+    assert ctx.db.approval_status(SHORT, 2) == "pending"
+
+    ui.post("/decide", short=SHORT, action="approve")
+    status, body, _ = ui.get(f"/short/{SHORT}")
+    assert "Ready to upload" in body and "Both engines quit" in body
+    status, body, _ = ui.post("/posted", short=SHORT, platform="YouTube", url="https://y/1")
+    assert "Published" in body and "youtube: <a href='https://y/1'>" in body
+    status, body, _ = ui.post("/posted", short=SHORT, platform="x", url="javascript:alert(1)")
+    assert "must start with http" in body and "javascript:alert" not in body.split("flag")[0]
+    assert "Published" in ui.get("/")[1]
+
+
+def test_posts_need_the_page_token_and_one_run_at_a_time(ctx, source, ui):
+    assert ui.post("/run", token=False, source=source)[0] == 403
+    assert ctx.db.shorts() == []
+    assert "Enter an episode URL" in ui.post("/run", source="  ")[1]
+    assert ui.post("/continue", short="nope")[0] == 400
+    assert ui.post("/nope")[0] == 404
+
+    release = threading.Event()
+    ui.app.jobs.start("slow", None, lambda job: release.wait(10) and "done")
+    status, body, _ = fetch(ui.base + "/run", {"source": source, "token": ui.app.token})
+    assert "Another run is in progress" in body and ctx.db.shorts() == []
+    assert ui.app.state(None)["running"] is True
+    release.set()
+    ui.app.jobs.wait()
+    assert ui.app.state(None)["running"] is False
+
+
+def test_state_endpoint_reports_changes_and_the_log(ctx, source, ui):
+    import json
+
+    before = json.loads(ui.get("/api/state")[1])
+    assert before == {"version": before["version"], "running": False, "log": None}
+    ui.post("/run", source=source)
+    after = json.loads(ui.get(f"/api/state?short={SHORT}")[1])
+    assert after["running"] is False and "[episode-one] transcript" in after["log"]
+    assert json.loads(ui.get("/api/state")[1])["version"] != before["version"]
+    again = json.loads(ui.get(f"/api/state?short={SHORT}")[1])
+    assert again["version"] == after["version"], "nothing changed, so the page does not reload"
+
+
+def test_failed_run_and_held_shot_are_shown_with_a_way_forward(ctx, source, ui):
+    ctx.llm.overrides[VisualVerdict] = lambda prompt, images: VisualVerdict(
+        passed="line 2" not in prompt, issues=["four engines"])
+    ctx.cfg.spending_cap_per_short = 2.0
+    ui.post("/run", source=source)
+    ui.post("/decide", short=SHORT, action="approve")
+    status, body, _ = ui.get(f"/short/{SHORT}")
+    assert "The last run stopped." in body and "Spending cap reached" in body
+    assert "Stopped at: Generate keyframes and clips" in body and "Try again" in body
+
+    ctx.cfg.spending_cap_per_short = 40.0
+    ui.post("/continue", short=SHORT)
+    status, body, _ = ui.get(f"/short/{SHORT}")
+    assert "Shots need your decision" in body and "held for you" in body
+    assert "Accept as is" in body and "four engines" in body
+    assert "3 of 4 shots passed" in body
+
+    ui.post("/shot", short=SHORT, shot="s02", action="accept")
+    assert "Waiting on approval 2" in ui.get(f"/short/{SHORT}")[1]
+
+
+def test_rejecting_the_script_and_starting_a_second_beat(ctx, source, ui):
+    ui.post("/run", source=source)
+    ui.post("/decide", short=SHORT, action="reject", note="Open on the airstrip")
+    assert ctx.db.approval_status(SHORT, 1) == "pending", "rewritten and back for approval"
+    assert "Open on the airstrip" in [p for n, p in ctx.llm.prompts if n == "ScriptDraft"][-1]
+
+    status, body, _ = ui.post("/short", episode="episode-one", beat="2")
+    assert "episode-one-02" in body and "Waiting on approval 1" in body
+    assert ctx.db.short("episode-one-02")["beat"] == 2
+    assert ui.post("/short", episode="nope", beat="1")[0] == 400
+
+
+def test_files_are_served_with_ranges_and_only_from_the_data_folder(ctx, source, ui):
+    pipeline.run(ctx, source)
+    status, body, response = ui.get("/files/episode-one/refs/cockpit.png")
+    assert status == 200 and body.startswith("�PNG")
+    assert response.headers["Content-Type"] == "image/png"
+    status, part, response = ui.get("/files/episode-one/refs/cockpit.png",
+                                    headers={"Range": "bytes=1-3"})
+    assert status == 206 and part == "PNG" and response.headers["Content-Range"].startswith(
+        "bytes 1-3/")
+    assert ui.get("/files/../state.db")[0] == 404
+    assert ui.get("/files/%2e%2e/state.db")[0] == 404
+    assert ui.get("/short/nope")[0] == 404
+
+
+def test_cli_runs_offline_from_a_config_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "airshorts.toml").write_text(
+        "[output]\nwidth = 180\nheight = 320\nfps = 24\n[checks]\nmin_short_side = 180\n")
+    runner = CliRunner()
+    url = "https://www.youtube.com/watch?v=Demo1"
+
+    def cli(*args, code=0):
+        result = runner.invoke(main, ["--offline", *args])
+        assert result.exit_code == code, result.output
+        return result.output
+
+    assert "waiting on approval 1" in cli("run", url)
+    assert "Waiting on you" in cli("render", "demo1-01", code=2)
+    assert "Approval 1 given" in cli("approve", "demo1-01")
+    assert "waiting on approval 2" in cli("run", url)  # the 68 second sample script, in range
+    status = cli("status")
+    assert "approval 2: pending" in status and "s14=passed" in status
+    assert "Approval 2 rejected" in cli("reject", "demo1-01", "--shots", "s02", "--note", "x")
+    assert "waiting on approval 2" in cli("render", "demo1-01")
+    cli("approve", "demo1-01")
+    assert "Mark it as AI-generated" in cli("publish", "demo1-01", "--url", "youtube=https://y/1")
+    assert "Total: $0.00" in cli("costs")
+    assert "Unknown short" in cli("render", "nope", code=1)
+    assert "web app" in cli("ui", "--help")
+    assert (tmp_path / "data/episodes/demo1/shorts/demo1-01/final.mp4").exists()

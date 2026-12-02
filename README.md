@@ -26,18 +26,38 @@ and produces real files, so you can walk through the whole workflow first. The v
 patterns and the case is an invented flight.
 
 ```bash
-airshorts --offline run https://example.com/any-url
-airshorts --offline review          # approve in the browser, or: airshorts --offline approve <short>
-airshorts --offline run https://example.com/any-url
+airshorts --offline ui    # then paste any URL into "Start a short"
 ```
 
-## A real run
+## The web app
+
+```bash
+airshorts ui            # opens http://127.0.0.1:8765
+```
+
+Everything can be done from this page:
+
+- **Start a short** from an episode URL or a local file. It runs to the first approval.
+- **Watch it work.** Each short has a step tracker for the twelve steps and both approvals,
+  and a live run log. The page updates by itself while a run is going.
+- **Approve or reject.** Approving continues straight into the next steps. Rejecting the
+  script with a note rewrites it; rejecting the final cut with shots ticked redoes those shots.
+- **Decide held shots**, continue a run that stopped (a failed step, the spending cap), and
+  start another short from a different beat of the same episode.
+- **See the cost** per step against the cap, with paid calls and cache hits counted.
+- **Publish**: the title, description and tags to paste, and a form to record the post link.
+
+Runs happen in the background, one at a time. The app listens on your machine only, and its
+forms carry a per-session token so no other site can post to it. If you stop the app during a
+run, the step shows as interrupted and Continue resumes it.
+
+## From the terminal
 
 ```bash
 airshorts run <episode-url>     # steps 1-5, then stops for approval 1
-airshorts review                # http://127.0.0.1:8765, approve or reject
+airshorts approve <short>       # or use the web app
 airshorts run <episode-url>     # steps 6-11, then stops for approval 2
-airshorts review
+airshorts approve <short>
 airshorts run <episode-url>     # step 12: writes publish.json
 ```
 
@@ -49,7 +69,7 @@ transcript (`.txt`, `.json`, YouTube `.json3`) or audio/video for Whisper to tra
 | `ingest <url>` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
 | `script <episode> [--beat N]` | 4 write script and shot list, 5 build the reference pack |
 | `render <short>` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
-| `review` | the local review page |
+| `ui` | the web app (`review` is the same without opening a browser) |
 | `approve <short>` / `reject <short> [--note ..] [--shots s03,s07]` | the same decisions from the terminal |
 | `shot <short> <shot> --accept` or `--retry` | decide a shot that failed three attempts |
 | `publish <short> [--url youtube=...]` | 12 write upload metadata, record post URLs |

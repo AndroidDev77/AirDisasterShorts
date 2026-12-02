@@ -127,11 +127,12 @@ def publish(ctx: Context, short_id: str, urls: dict[str, str] | None = None) -> 
     return short
 
 
-def run(ctx: Context, source: str, episode_id: str | None = None, beat: int = 1) -> str:
-    """Chain the commands up to the next approval. Returns a line saying where it stopped."""
-    ep = ingest(ctx, source, episode_id)
-    shorts = ctx.db.shorts(ep.id)
-    short = script(ctx, ep.id, beat, shorts[-1]["id"] if shorts else None)
+def advance(ctx: Context, short_id: str) -> str:
+    """Take one short as far as the next approval. Returns a line saying where it stopped."""
+    row = ctx.db.short(short_id)
+    if row is None:
+        raise KeyError(f"Unknown short: {short_id}")
+    short = script(ctx, row["episode_id"], row["beat"], short_id)
     if ctx.db.approval_status(short.id, GATE_SCRIPT) != "approved":
         return f"{short.id} is waiting on approval 1 (script and reference pack)."
     render(ctx, short.id)
@@ -139,6 +140,14 @@ def run(ctx: Context, source: str, episode_id: str | None = None, beat: int = 1)
         return f"{short.id} is waiting on approval 2 (final cut)."
     publish(ctx, short.id)
     return f"{short.id} is ready to upload: {short.final}"
+
+
+def run(ctx: Context, source: str, episode_id: str | None = None, beat: int = 1) -> str:
+    """Chain the commands up to the next approval. Returns a line saying where it stopped."""
+    ep = ingest(ctx, source, episode_id)
+    shorts = ctx.db.shorts(ep.id)
+    short_id = shorts[-1]["id"] if shorts else ctx.db.add_short(ep.id, beat)
+    return advance(ctx, short_id)
 
 
 # --- approvals --------------------------------------------------------------------------

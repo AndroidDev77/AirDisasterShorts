@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -66,9 +67,20 @@ class BudgetExceeded(RuntimeError):
 class DB:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(path)
-        self.conn.row_factory = sqlite3.Row
+        self.path = path
+        self._local = threading.local()
         self.conn.executescript(SCHEMA)
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """One connection per thread: the web UI reads while a background run writes."""
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.path, timeout=30)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            self._local.conn = conn
+        return conn
 
     def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         with self.conn:
@@ -101,6 +113,9 @@ class DB:
 
     def short(self, short_id: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM shorts WHERE id = ?", (short_id,)).fetchone()
+
+    def episodes(self) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM episodes ORDER BY created_at, id").fetchall()
 
     def shorts(self, episode_id: str | None = None) -> list[sqlite3.Row]:
         if episode_id:
