@@ -123,6 +123,7 @@ def test_fal_arguments_batching_and_costs(cfg, tmp_path, monkeypatch):
     assert len(stub.uploads) == 1, "a reference is uploaded once, however often it is used"
     assert (tmp_path / "b.png").read_bytes() == b"bytes"
 
+    cfg.video.model = "seedance-2.0-fast"
     media.videos(SCOPE, "clips", [VideoJob(prompt="push in", image=tmp_path / "a.png",
                                           seconds=6, out=tmp_path / "a.mp4")])
     model, args = stub.submitted[-1]
@@ -151,7 +152,6 @@ def test_fal_arguments_batching_and_costs(cfg, tmp_path, monkeypatch):
         assert model == endpoint and set(args) == keys and args["duration"] == duration
         assert args.get("generate_audio", False) is False
         assert db.spent("ep-01") - before == pytest.approx(price)
-    cfg.video.model = "seedance-2.0-fast"
 
     media.speech(SCOPE, "narration", "x" * 1200, tmp_path / "n.src")
     model, args = stub.submitted[-1]

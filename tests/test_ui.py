@@ -254,7 +254,7 @@ def test_cli_runs_offline_from_a_config_file(tmp_path, monkeypatch):
 def test_video_model_can_be_chosen_on_the_dashboard(ctx, ui):
     status, body, _ = ui.get("/")
     assert "Video model" in body and "Kling 2.6 Pro: $0.07 per second" in body
-    assert "<option value='seedance-2.0-fast' selected>" in body
+    assert "<option value='kling-2.6-pro' selected>" in body
     assert "$0.28 per 6s clip, $0.56 per 10s clip, clips of 6 or 10 seconds" in body
 
     status, body, _ = ui.post("/video-model", model="veo-3.1-lite")

@@ -108,6 +108,7 @@ def test_cost_log_prices_every_call(ctx, source):
 
 
 def test_spending_cap_stops_the_run_before_the_clips(ctx, source):
+    ctx.cfg.video.model = "seedance-2.0-fast"  # priced so that the clips pass the cap
     ctx.cfg.spending_cap_per_short = 2.0  # stills fit, 16+ seconds of video do not
     pipeline.run(ctx, source)
     short = ctx.short("episode-one-01")

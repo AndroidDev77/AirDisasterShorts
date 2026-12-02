@@ -147,8 +147,8 @@ dashboard or with `[video] model` in `airshorts.toml`:
 
 | Name | Price (silent clip) | Clip lengths |
 | --- | --- | --- |
-| `seedance-2.0-fast` (default) | $0.2419 per second | 4 to 15 seconds |
-| `kling-2.6-pro` | $0.07 per second | 5 or 10 seconds |
+| `kling-2.6-pro` (default) | $0.07 per second | 5 or 10 seconds |
+| `seedance-2.0-fast` | $0.2419 per second | 4 to 15 seconds |
 | `veo-3.1-lite` | $0.03 per second at 720p | 4, 6 or 8 seconds |
 | `hailuo-2.3-standard` | $0.28 per 6-second clip, $0.56 per 10-second clip | 6 or 10 seconds |
 

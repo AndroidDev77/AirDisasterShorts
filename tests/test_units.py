@@ -210,7 +210,7 @@ def test_video_models_clip_lengths_prices_and_saved_choice(tmp_path):
     from airshorts import video_models
     from airshorts.config import Config
 
-    assert Config().video.profile().key == "seedance-2.0-fast"
+    assert Config().video.profile().key == "kling-2.6-pro"
     assert video_models.find("bytedance/seedance-2.0/fast/image-to-video").key == \
         "seedance-2.0-fast"
 

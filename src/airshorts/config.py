@@ -33,9 +33,9 @@ class ImageConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
-    # A short name from video_models.py (seedance-2.0-fast, kling-2.6-pro, veo-3.1-lite,
+    # A short name from video_models.py (kling-2.6-pro, veo-3.1-lite, seedance-2.0-fast,
     # hailuo-2.3-standard) or any fal image-to-video endpoint id.
-    model: str = "seedance-2.0-fast"
+    model: str = "kling-2.6-pro"
     resolution: str = "720p"
     aspect_ratio: str = "9:16"
     # These three describe an endpoint that is not one of the known models. A known model
