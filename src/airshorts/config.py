@@ -101,6 +101,11 @@ class Config(BaseModel):
         return self.data_dir / "episodes"
 
     @property
+    def uploads_dir(self) -> Path:
+        """Captions and audio files handed to the web app."""
+        return self.data_dir / "uploads"
+
+    @property
     def cache_dir(self) -> Path:
         return self.data_dir / "cache"
 

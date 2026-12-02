@@ -5,9 +5,10 @@ from airshorts.clients.base import cache_key, retry
 from airshorts.config import OutputConfig, load_config
 from airshorts.db import DB, BudgetExceeded, Scope
 from airshorts.models import CaseFile, Claim, Crosscheck, FactCheck, Shot, Word
+from airshorts.steps import transcript
 from airshorts.steps.narration import align_words, time_shots
 from airshorts.steps.script import blocking_problems
-from airshorts.steps.transcript import episode_id_for, parse_json3
+from airshorts.steps.transcript import episode_id_for, parse_cues, parse_json3
 
 
 def test_config_defaults_and_overrides(tmp_path):
@@ -37,6 +38,53 @@ def test_parse_json3_word_timed_and_plain():
     assert [w.w for w in words] == ["both", "engines", "fall", "silent"]
     assert [w.start for w in words] == [1.0, 1.5, 4.0, 5.0]
     assert words[0].end == 1.5 and words[-1].end == 6.0
+
+
+def test_parse_cues_reads_srt_and_youtube_scrolling_vtt():
+    srt = "1\r\n00:00:01,000 --> 00:00:03,000\r\nBoth engines\r\n\r\n2\r\n" \
+          "00:01:04,500 --> 00:01:05,500\r\n<i>fall</i> silent\r\n"
+    words = parse_cues(srt)
+    assert [w.w for w in words] == ["Both", "engines", "fall", "silent"]
+    assert [w.start for w in words] == [1.0, 2.0, 64.5, 65.0] and words[-1].end == 65.5
+
+    vtt = """WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.080 --> 00:00:02.230 align:start position:0%
+ 
+the<00:00:00.320><c> crew</c><00:00:00.640><c> had</c>
+
+00:00:02.230 --> 00:00:02.240 align:start position:0%
+the crew had
+ 
+
+00:00:02.240 --> 00:00:04.000 align:start position:0%
+the crew had
+no<00:00:02.560><c> warning</c>
+
+NOTE cues may omit the hour
+00:04.000 --> 00:05.000
+at all
+"""
+    words = parse_cues(vtt)
+    assert " ".join(w.w for w in words) == "the crew had no warning at all"
+    assert words[0].start == 0.08 and words[3].start == 2.24 and words[-1].end == 5.0
+    assert parse_cues("WEBVTT\n\nno cues here") == []
+
+
+def test_blocked_download_says_to_start_from_a_file(monkeypatch):
+    class Refused:
+        returncode = 1
+        stderr = "ERROR: [youtube] abc: Sign in to confirm you’re not a bot."
+
+    monkeypatch.setattr(transcript.subprocess, "run", lambda *a, **kw: Refused())
+    with pytest.raises(RuntimeError, match="not a bot(.|\n)*--transcript <file>"):
+        transcript._yt_dlp(["-F", "https://example.com"])
+    Refused.stderr = "ERROR: Unsupported URL"
+    with pytest.raises(RuntimeError) as failure:
+        transcript._yt_dlp(["-F", "https://example.com"])
+    assert "--transcript" not in str(failure.value)
 
 
 def test_align_words_keeps_script_spelling_and_fills_gaps():

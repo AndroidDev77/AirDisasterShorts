@@ -14,6 +14,8 @@ from ..models import Transcript, Word
 from ..store import EpisodeDir, slugify, write_text
 
 AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".mp4", ".mkv", ".webm"}
+CAPTION_EXTS = {".vtt", ".srt"}
+CUE = re.compile(r"((?:\d+:)?\d+:\d+[.,]\d+)\s*-->\s*((?:\d+:)?\d+:\d+[.,]\d+)")
 
 
 def is_url(source: str) -> bool:
@@ -76,13 +78,52 @@ def parse_json3(data: dict) -> list[Word]:
     return words
 
 
+def _seconds(stamp: str) -> float:
+    total = 0.0
+    for part in stamp.replace(",", ".").split(":"):
+        total = total * 60 + float(part)
+    return total
+
+
+def parse_cues(text: str) -> list[Word]:
+    """WebVTT and SRT captions. Words are spread evenly over their cue.
+
+    YouTube's auto captions scroll: each cue repeats the line before it. A line that was
+    already in the previous cue is skipped, so every word is kept once.
+    """
+    words: list[Word] = []
+    previous: list[str] = []
+    for block in re.split(r"\n{2,}", text.replace("\r\n", "\n").replace("\r", "\n")):
+        lines = block.strip().split("\n")
+        at = next((i for i, line in enumerate(lines) if CUE.search(line)), None)
+        if at is None:
+            continue  # the WEBVTT header, a NOTE or a STYLE block
+        match = CUE.search(lines[at])
+        start, end = _seconds(match[1]), _seconds(match[2])
+        shown = [t for t in (re.sub(r"<[^>]*>", "", line).strip() for line in lines[at + 1:]) if t]
+        tokens = " ".join(line for line in shown if line not in previous).split()
+        previous = shown
+        step = (end - start) / max(len(tokens), 1)
+        for i, token in enumerate(tokens):
+            words.append(Word(w=token, start=round(start + i * step, 3),
+                              end=round(start + (i + 1) * step, 3)))
+    return words
+
+
+FILE_HINT = ("YouTube refused the download. Fetch the captions or audio yourself and start "
+             "from that file instead: `airshorts run <url> --transcript <file>`, or choose "
+             "the file under Start a short in the web app.")
+
+
 def _yt_dlp(args: list[str]) -> None:
     try:
         proc = subprocess.run(["yt-dlp", *args], capture_output=True, text=True)
     except FileNotFoundError as e:
         raise RuntimeError("yt-dlp is not installed. Run: pip install 'airshorts[local]'") from e
     if proc.returncode != 0:
-        raise RuntimeError(f"yt-dlp failed: {proc.stderr.strip()[-400:]}")
+        error = proc.stderr.strip()[-400:]
+        blocked = re.search(r"not a bot|HTTP Error (403|429)|Too Many Requests", proc.stderr)
+        raise RuntimeError(f"yt-dlp failed: {error}" + (f"\n{FILE_HINT}" if blocked else ""))
 
 
 def _from_url(ctx: Context, url: str, yt_dlp=_yt_dlp) -> list[Word]:
@@ -107,13 +148,23 @@ def _from_file(ctx: Context, path: Path) -> tuple[list[Word], str]:
             return parse_json3(data), ""
         transcript = Transcript.model_validate(data)
         return transcript.words, transcript.text
+    if suffix in CAPTION_EXTS:
+        return parse_cues(path.read_text(encoding="utf-8-sig")), ""
     if suffix in AUDIO_EXTS:
         return ctx.aligner.transcribe(path), ""
     return [], path.read_text()  # plain text: no timings, which later steps do not need
 
 
-def fetch_transcript(ctx: Context, ep: EpisodeDir, source: str, yt_dlp=_yt_dlp) -> None:
-    if ctx.cfg.offline and is_url(source):
+def fetch_transcript(ctx: Context, ep: EpisodeDir, source: str, yt_dlp=_yt_dlp,
+                     transcript_file: Path | None = None) -> None:
+    """Write transcript.json from `transcript_file` when one is supplied, else from `source`."""
+    if transcript_file is not None:
+        path = Path(transcript_file)
+        if not path.is_file():
+            raise FileNotFoundError(f"No such file: {path}")
+        ctx.log(f"Using {path.name} instead of downloading.")
+        words, text = _from_file(ctx, path)
+    elif ctx.cfg.offline and is_url(source):
         from ..clients.fake import SAMPLE_TRANSCRIPT
 
         words, text = [], SAMPLE_TRANSCRIPT
@@ -126,6 +177,6 @@ def fetch_transcript(ctx: Context, ep: EpisodeDir, source: str, yt_dlp=_yt_dlp) 
         words, text = _from_file(ctx, path)
     text = text or re.sub(r"\s+", " ", " ".join(w.w for w in words)).strip()
     if not text:
-        raise RuntimeError(f"The transcript for {source} is empty")
+        raise RuntimeError(f"The transcript for {transcript_file or source} is empty")
     write_text(ep.transcript, Transcript(source=source, text=text, words=words)
                .model_dump_json(indent=2))

@@ -48,13 +48,22 @@ def run_step(ctx: Context, scope: str, step: str, outputs: list[Path],
 # --- commands ---------------------------------------------------------------------------
 
 
-def ingest(ctx: Context, source: str, episode_id: str | None = None) -> EpisodeDir:
-    """Steps 1 to 3: transcript, case file and beats, cross-check."""
+def ingest(ctx: Context, source: str, episode_id: str | None = None,
+           transcript_file: Path | None = None) -> EpisodeDir:
+    """Steps 1 to 3: transcript, case file and beats, cross-check.
+
+    With `transcript_file` (captions, a transcript or audio), step 1 reads that file and
+    downloads nothing; `source` is still what the episode is known by.
+    """
     existing = ctx.db.find_episode_by_source(source)
     episode_id = episode_id or (existing["id"] if existing else episode_id_for(source))
     ctx.db.add_episode(episode_id, source)
     ep = ctx.episode(episode_id)
-    run_step(ctx, ep.id, "transcript", [ep.transcript], lambda: fetch_transcript(ctx, ep, source))
+    ran = run_step(ctx, ep.id, "transcript", [ep.transcript],
+                   lambda: fetch_transcript(ctx, ep, source, transcript_file=transcript_file))
+    if transcript_file is not None and not ran:
+        ctx.log(f"{ep.id} already has a transcript, so {Path(transcript_file).name} was not "
+                f"used. Delete {ep.transcript} to replace it.")
     run_step(ctx, ep.id, "case", [ep.case, ep.beats], lambda: extract_case(ctx, ep))
     run_step(ctx, ep.id, "crosscheck", [ep.case], lambda: crosscheck(ctx, ep))
     return ep
@@ -142,9 +151,10 @@ def advance(ctx: Context, short_id: str) -> str:
     return f"{short.id} is ready to upload: {short.final}"
 
 
-def run(ctx: Context, source: str, episode_id: str | None = None, beat: int = 1) -> str:
+def run(ctx: Context, source: str, episode_id: str | None = None, beat: int = 1,
+        transcript_file: Path | None = None) -> str:
     """Chain the commands up to the next approval. Returns a line saying where it stopped."""
-    ep = ingest(ctx, source, episode_id)
+    ep = ingest(ctx, source, episode_id, transcript_file)
     shorts = ctx.db.shorts(ep.id)
     short_id = shorts[-1]["id"] if shorts else ctx.db.add_short(ep.id, beat)
     return advance(ctx, short_id)

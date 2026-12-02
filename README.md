@@ -37,7 +37,8 @@ airshorts ui            # opens http://127.0.0.1:8765
 
 Everything can be done from this page:
 
-- **Start a short** from an episode URL or a local file. It runs to the first approval.
+- **Start a short** from an episode URL, or choose a captions or audio file to start from
+  instead of downloading. It runs to the first approval.
 - **Watch it work.** Each short has a step tracker for the twelve steps and both approvals,
   and a live run log. The page updates by itself while a run is going.
 - **Approve or reject.** Approving continues straight into the next steps. Rejecting the
@@ -61,19 +62,36 @@ airshorts approve <short>
 airshorts run <episode-url>     # step 12: writes publish.json
 ```
 
-`run` always picks up where the last run stopped. The source can also be a local file: a
-transcript (`.txt`, `.json`, YouTube `.json3`) or audio/video for Whisper to transcribe.
+`run` always picks up where the last run stopped. The source can also be a local file:
+captions (`.vtt`, `.srt`, YouTube `.json3`), a transcript (`.txt`, `.json`) or audio/video for
+Whisper to transcribe.
+
+### When YouTube refuses the download
+
+YouTube often answers cloud servers with "Sign in to confirm you're not a bot". Fetch the
+captions on a machine where it works, then start from the file. The episode keeps its URL, so
+later runs need only the URL.
+
+```bash
+yt-dlp --skip-download --write-subs --write-auto-subs --sub-langs en --sub-format vtt \
+       -o captions "<episode-url>"                     # writes captions.en.vtt
+airshorts run <episode-url> --transcript captions.en.vtt
+```
+
+No captions? Download the audio instead (`yt-dlp -x --audio-format mp3 ...`) and pass that;
+Whisper transcribes it. In the web app, choose the file under **Start a short**. A file is
+only read when the episode has no transcript yet; delete `transcript.json` to replace one.
 
 | Command | Does |
 | --- | --- |
-| `ingest <url>` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
+| `ingest <url> [--transcript FILE]` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
 | `script <episode> [--beat N]` | 4 write script and shot list, 5 build the reference pack |
 | `render <short>` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
 | `ui` | the web app (`review` is the same without opening a browser) |
 | `approve <short>` / `reject <short> [--note ..] [--shots s03,s07]` | the same decisions from the terminal |
 | `shot <short> <shot> --accept` or `--retry` | decide a shot that failed three attempts |
 | `publish <short> [--url youtube=...]` | 12 write upload metadata, record post URLs |
-| `run <url>` | chain everything up to the next approval |
+| `run <url> [--transcript FILE]` | chain everything up to the next approval |
 | `status [short]`, `costs [short]` | step, shot and approval state; the cost log |
 
 ## How it behaves
@@ -109,6 +127,7 @@ transcript (`.txt`, `.json`, YouTube `.json3`) or audio/video for Whisper to tra
 data/
   state.db                 run state and cost log
   cache/                   API results by hash
+  uploads/                 captions and audio files chosen in the web app
   episodes/<episode-id>/
     transcript.json  case.json  beats.json
     refs/                  reference stills; put real photos in refs/input/ to guide them
