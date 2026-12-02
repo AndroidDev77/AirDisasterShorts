@@ -99,8 +99,9 @@ def test_cost_log_prices_every_call(ctx, source):
     costs = ctx.db.costs(short.id)
     clips = [c for c in costs if c["step"] == "clips"]
     assert len(clips) == len(LINES)
-    assert all(c["unit"] == "second" and c["units"] >= 4 for c in clips)
-    assert clips[0]["cost_usd"] == pytest.approx(clips[0]["units"] * 0.2419)
+    # Kling 2.6 Pro is the default: 5 or 10 second clips at $0.07 per second.
+    assert all(c["unit"] == "second" and c["units"] in (5, 10) for c in clips)
+    assert clips[0]["cost_usd"] == pytest.approx(clips[0]["units"] * 0.07)
     narration = next(c for c in costs if c["step"] == "narration")
     assert narration["cost_usd"] == pytest.approx(len(" ".join(LINES)) / 1000 * 0.10)
     assert {c["step"] for c in costs} >= {
