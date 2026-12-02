@@ -38,7 +38,8 @@ airshorts ui            # opens http://127.0.0.1:8765
 Everything can be done from this page:
 
 - **Start a short** from an episode URL, or choose a captions or audio file to start from
-  instead of downloading. It runs to the first approval.
+  instead of downloading. Give the path to the episode's video file as well to have the
+  aircraft drawn from its frames. It runs to the first approval.
 - **Watch it work.** Each short has a step tracker for the twelve steps and both approvals,
   and a live run log. The page updates by itself while a run is going.
 - **Approve or reject.** Approving continues straight into the next steps. Rejecting the
@@ -84,14 +85,14 @@ only read when the episode has no transcript yet; delete `transcript.json` to re
 
 | Command | Does |
 | --- | --- |
-| `ingest <url> [--transcript FILE]` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
+| `ingest <url> [--transcript FILE] [--video FILE]` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
 | `script <episode> [--beat N]` | 4 write script and shot list, 5 build the reference pack |
 | `render <short>` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
 | `ui` | the web app (`review` is the same without opening a browser) |
 | `approve <short>` / `reject <short> [--note ..] [--shots s03,s07]` | the same decisions from the terminal |
 | `shot <short> <shot> --accept` or `--retry` | decide a shot that failed three attempts |
 | `publish <short> [--url youtube=...]` | 12 write upload metadata, record post URLs |
-| `run <url> [--transcript FILE]` | chain everything up to the next approval |
+| `run <url> [--transcript FILE] [--video FILE]` | chain everything up to the next approval |
 | `status [short]`, `costs [short]` | step, shot and approval state; the cost log |
 
 ## How it behaves
@@ -131,6 +132,7 @@ data/
   episodes/<episode-id>/
     transcript.json  case.json  beats.json
     refs/                  reference stills; put real photos in refs/input/ to guide them
+    video.json  frames/    where the episode video is, and the frames sampled from it
     sources/               optional *.txt report text to cross-check against (else Wikipedia)
     shorts/<short-id>/
       script.md  shots.json  narration.wav  words.json
@@ -139,6 +141,38 @@ data/
 
 `shots.json` is what gets narrated and generated. To change a line or a prompt by hand, edit
 it there before approving. To redo a reference still, delete it and run `script` again.
+
+## Frames from the episode video
+
+Without help the image model draws the aircraft from the case file's description, and can get
+the type wrong. Give the pipeline the episode's video file and it works from the real pictures:
+
+```bash
+airshorts run <episode-url> --transcript captions.en.vtt --video episode.mp4
+airshorts run episode.mp4      # a video source is transcribed and used for frames
+```
+
+- FFmpeg samples up to 200 frames, just after scene changes, into `frames/`. This is local
+  and free, and takes a few minutes for a full episode.
+- Claude looks at numbered contact sheets of those frames and picks the ones that best show
+  the aircraft from outside, the flight deck and the cabin, and then up to two frames for
+  each shot. That is two small Claude calls per short. Interviews, faces, title cards and
+  on-screen text are never picked.
+- The frames picked for the four views are attached when the reference stills are generated,
+  so the aircraft is drawn from the real pictures.
+- Each shot's keyframe is a recreation of its best-matching screenshot: same framing and
+  aircraft, redrawn in the configured style, without faces, captions, logos or watermarks.
+  The video model then animates that keyframe. A shot with no matching screenshot is drawn
+  from its prompt and the reference stills.
+
+**No frame from the episode is put in the short.** Everything on screen is still generated.
+The picked frames are uploaded to fal and the contact sheets to Claude. The file itself is
+not copied; `video.json` records where it is. The picks are in `frames/index.json` and in each
+shot's `frames` in `shots.json`, and can be edited by hand before approving.
+
+Without a video, stills are generated from the case file as before. To add a video to an
+episode that already has reference stills, pass `--video`, delete the stills in `refs/` and
+start a new short. Limits and counts are under `[frames]` in `airshorts.toml`.
 
 ## Video model
 

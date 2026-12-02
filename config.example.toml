@@ -60,3 +60,10 @@ max_runtime = 90
 
 [checks]
 max_attempts = 3
+
+[frames]
+# Only used when an episode video file is supplied (--video). See the README.
+max_frames = 200                 # frames sampled from the video
+scene_threshold = 0.3            # FFmpeg scene score that counts as a scene change
+per_view = 3                     # frames attached to each reference still
+per_shot = 2                     # frames attached to each keyframe

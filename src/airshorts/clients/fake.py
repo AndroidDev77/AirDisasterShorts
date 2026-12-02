@@ -22,6 +22,8 @@ from ..models import (
     Crosscheck,
     CrosscheckResult,
     FactCheck,
+    FramePick,
+    FramePicks,
     PublishMeta,
     ScriptDraft,
     ShotDraft,
@@ -118,6 +120,12 @@ class FakeLLM(LLM):
                       image_prompt=f"Offline sample keyframe for line {n}",
                       motion_prompt="Slow push in", overlay="Coastal Air 204" if i == 0 else "")
             for i, n in enumerate(lines)])
+
+    def _FramePicks(self, prompt, images):
+        total = int(re.search(r"numbered 1 to (\d+)", prompt)[1])
+        targets = re.findall(r"^(\w+): ", prompt.split("<targets>")[1], flags=re.M)
+        return FramePicks(picks=[FramePick(target=t, frames=[i % total + 1])
+                                 for i, t in enumerate(targets)])
 
     def _VisualVerdict(self, prompt, images):
         return VisualVerdict(passed=True, issues=[])

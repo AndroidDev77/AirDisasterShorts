@@ -165,3 +165,38 @@ line "Visuals are AI-generated reconstructions."
 <script>
 {script}
 </script>"""
+
+
+FRAMES = """The images are contact sheets of frames sampled from a documentary episode about \
+{flight}. The frames are numbered 1 to {total}; each number is in the top-left corner of its frame.
+
+Choose reference frames for an illustrator, who will draw new images and needs to see what \
+the real aircraft looked like. For each target below, pick up to {count} frames, best first, \
+that most clearly show what the target describes: the accident aircraft ({aircraft}) from \
+outside, its flight deck or its cabin. Prefer sharp, well-lit frames where the subject fills \
+the frame and the view matches the target.
+
+Never pick interviews, faces in close-up, title cards, maps, documents, frames dominated by \
+on-screen text, or a clearly different aircraft. Return an empty list for a target when no \
+frame fits: a wrong reference is worse than none.
+
+<targets>
+{targets}
+</targets>"""
+
+# Added to a keyframe prompt when screenshots from the episode were matched to the shot.
+FRAME_RECREATE = (
+    " The last {n} attached image(s) are screenshots from the documentary, best match first. "
+    "Recreate the first one as this shot, redrawn in the style described: keep its framing, "
+    "camera angle and what it shows of the aircraft, adapted to vertical 9:16. Match the "
+    "aircraft's shape, engine placement, paint scheme and interior layout exactly. Leave out "
+    "any recognisable faces, captions, logos and watermarks, and nothing may look like a "
+    "photograph or a copy of the screenshot's pixels."
+)
+
+# Added to a reference still's prompt when frames from the episode are attached.
+FRAME_REFS = (
+    " The attached documentary frames show the real aircraft: match its shape, proportions, "
+    "engine placement, paint scheme and interior layout. Draw a new image in the style "
+    "described; do not copy the frames' composition, people, captions, logos or watermarks."
+)

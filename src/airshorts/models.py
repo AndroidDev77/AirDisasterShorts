@@ -96,6 +96,8 @@ class Shot(BaseModel):
     duration: float = 0.0
     setting: Setting = "exterior"
     refs: list[str] = Field(default_factory=list)
+    # Frames from the episode video picked as extra references for this shot's keyframe.
+    frames: list[str] = Field(default_factory=list)
     image_prompt: str = ""
     motion_prompt: str = ""
     status: ShotStatus = "pending"
@@ -175,6 +177,15 @@ class ShotDraft(BaseModel):
 
 class ShotListDraft(BaseModel):
     shots: list[ShotDraft]
+
+
+class FramePick(BaseModel):
+    target: str
+    frames: list[int]
+
+
+class FramePicks(BaseModel):
+    picks: list[FramePick]
 
 
 class VisualVerdict(BaseModel):

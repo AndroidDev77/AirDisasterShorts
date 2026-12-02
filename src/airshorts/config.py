@@ -117,6 +117,15 @@ class ChecksConfig(BaseModel):
     sync_tolerance: float = 0.05
 
 
+class FramesConfig(BaseModel):
+    """Reference frames sampled from a supplied episode video."""
+
+    max_frames: int = Field(default=200, ge=1)
+    scene_threshold: float = 0.3  # FFmpeg scene score that counts as a scene change
+    per_view: int = 3  # frames attached to each reference still
+    per_shot: int = 2  # frames attached to each keyframe
+
+
 class Config(BaseModel):
     # Everything the pipeline writes lives under this folder.
     data_dir: Path = Path("data")
@@ -134,6 +143,7 @@ class Config(BaseModel):
     script: ScriptConfig = Field(default_factory=ScriptConfig)
     output: OutputConfig = Field(default_factory=OutputConfig)
     checks: ChecksConfig = Field(default_factory=ChecksConfig)
+    frames: FramesConfig = Field(default_factory=FramesConfig)
 
     @property
     def episodes_dir(self) -> Path:
