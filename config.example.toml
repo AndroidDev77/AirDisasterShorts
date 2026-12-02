@@ -22,11 +22,16 @@ price_per_image = 0.15
 #   seedance-2.0-fast     $0.2419 per second   clips of 4 to 15 seconds
 #   veo-3.1-lite          $0.03 per second     clips of 4, 6 or 8 seconds
 #   hailuo-2.3-standard   $0.28 per 6s clip, $0.56 per 10s clip
+# On OpenRouter (needs OPENROUTER_API_KEY; the README lists them all with prices):
+#   openrouter-grok-imagine-video-1.5-lite   $0.03 per second plus $0.01 per clip
+#   openrouter-seedance-2.0-mini             $0.0756 per second
+#   openrouter-seedance-2.5                  $0.2311 per second
 # Choosing one in the web app saves it in data/settings.json, which takes over from this line.
 model = "kling-2.6-pro"
 resolution = "720p"
 # For a fal endpoint that is not listed above, give its id as `model` and describe it here.
-# It is sent Seedance's argument names. Listed models ignore these three.
+# It is sent Seedance's argument names. Listed models ignore these four.
+# provider = "fal"               # or "openrouter", with the model's OpenRouter slug as `model`
 # price_per_second = 0.2419
 # min_seconds = 4
 # max_seconds = 15

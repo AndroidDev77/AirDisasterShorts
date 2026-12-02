@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import httpx
@@ -234,3 +235,112 @@ def test_url_transcript_uses_captions_then_falls_back_to_audio(cfg, tmp_path):
 
     words = _from_url(ctx, "https://x/y", audio_only)  # no captions: local transcription
     assert words and "-x" in calls[-1]
+
+
+def openrouter_media(cfg, handler, **kwargs):
+    from airshorts.clients.openrouter import OpenRouterVideo
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = OpenRouterVideo(http=http, api_key="sk-test", sleep=lambda s: None, **kwargs)
+    return FalMedia(cfg, DB(cfg.db_path), client=StubFal(), download=lambda url: b"",
+                    openrouter=client)
+
+
+def test_openrouter_request_polling_and_real_cost(cfg, tmp_path):
+    (tmp_path / "a.png").write_bytes(PNG)
+    seen, polls = [], []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer sk-test"
+        seen.append((request.method, request.url.path))
+        if request.method == "POST":
+            if len([s for s in seen if s[0] == "POST"]) == 1:
+                return httpx.Response(429, text="slow down")  # not started, so safe to resend
+            body = json.loads(request.content)
+            seen.append(body)
+            return httpx.Response(202, json={
+                "id": "job1", "status": "pending",
+                "polling_url": "https://openrouter.ai/api/v1/videos/job1"})
+        if request.url.path == "/api/v1/videos/job1":
+            polls.append(1)
+            if len(polls) < 3:
+                return httpx.Response(200, json={"id": "job1", "status": "in_progress"})
+            return httpx.Response(200, json={
+                "id": "job1", "status": "completed", "usage": {"cost": 0.91},
+                "unsigned_urls": ["https://openrouter.ai/api/v1/videos/job1/content?index=0"]})
+        assert request.url.path == "/api/v1/videos/job1/content"
+        return httpx.Response(200, content=b"mp4 bytes")
+
+    cfg.video.model = "openrouter-seedance-2.5"
+    media = openrouter_media(cfg, handler)
+    media.videos(SCOPE, "clips", [VideoJob(prompt="push in", image=tmp_path / "a.png",
+                                          seconds=4, out=tmp_path / "a.mp4")])
+    body = next(s for s in seen if isinstance(s, dict))
+    assert body == {
+        "model": "bytedance/seedance-2.5", "prompt": "push in", "duration": 4,
+        "resolution": "720p", "aspect_ratio": "9:16", "generate_audio": False,
+        "frame_images": [{"type": "image_url", "frame_type": "first_frame",
+                          "image_url": {"url": "https://fal.test/upload/a.png"}}]}
+    assert (tmp_path / "a.mp4").read_bytes() == b"mp4 bytes" and len(polls) == 3
+    (cost,) = media.db.costs("ep-01")
+    assert cost["provider"] == "openrouter" and cost["model"] == "bytedance/seedance-2.5"
+    assert cost["cost_usd"] == pytest.approx(0.91), "the log holds what OpenRouter charged"
+
+
+def test_openrouter_prices_cap_and_failures(cfg, tmp_path, monkeypatch):
+    from airshorts import video_models
+    from airshorts.clients.openrouter import OpenRouterError
+    from airshorts.db import BudgetExceeded
+
+    (tmp_path / "a.png").write_bytes(PNG)
+    prices = {m.key: m.price(5) for m in video_models.MODELS.values()
+              if m.provider == "openrouter"}
+    assert prices == pytest.approx({
+        "openrouter-seedance-2.5": 5 * 0.2311, "openrouter-seedance-2.5-flash": 5 * 0.1512,
+        "openrouter-seedance-2.0-fast": 5 * 0.121, "openrouter-seedance-2.0-mini": 5 * 0.0756,
+        "openrouter-wan-3.0": 0.50, "openrouter-grok-imagine-video-1.5-lite": 0.16})
+    assert video_models.find("openrouter-wan-3.0").seconds_for(2.4) == 3
+    assert video_models.find("x-ai/grok-imagine-video-1.5-lite").provider == "openrouter"
+
+    posts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            posts.append(json.loads(request.content))
+            if len(posts) == 2:
+                return httpx.Response(503, text="try later")
+            return httpx.Response(202, json={
+                "id": "j", "status": "pending",
+                "polling_url": "https://openrouter.ai/api/v1/videos/j"})
+        return httpx.Response(200, json={"id": "j", "status": "failed", "error": "moderation"})
+
+    def job(prompt):
+        return VideoJob(prompt=prompt, image=tmp_path / "a.png", seconds=5,
+                        out=tmp_path / "a.mp4")
+
+    # An unlisted OpenRouter model is described in the configuration file.
+    cfg.video.model, cfg.video.provider, cfg.video.price_per_second = "acme/new-video", \
+        "openrouter", 0.5
+    media = openrouter_media(cfg, handler)
+    with pytest.raises(OpenRouterError, match="failed: moderation"):
+        media.videos(SCOPE, "clips", [job("one")])
+    assert posts[0]["model"] == "acme/new-video"
+    # A 503 may mean the job started, so it is not sent again.
+    with pytest.raises(httpx.HTTPStatusError, match="503"):
+        media.videos(SCOPE, "clips", [job("two")])
+    assert len(posts) == 2 and media.db.spent("ep-01") == 0
+
+    # The cap is checked against the listed price before anything is submitted.
+    cfg.spending_cap_per_short = 2.0
+    with pytest.raises(BudgetExceeded):
+        media.videos(SCOPE, "clips", [job("three")])
+    assert len(posts) == 2
+
+    # Without a key the run stops before anything is uploaded or submitted.
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    cfg.spending_cap_per_short = 40.0
+    stub = StubFal()
+    media = FalMedia(cfg, DB(cfg.db_path), client=stub, download=lambda url: b"")
+    with pytest.raises(OpenRouterError, match="OPENROUTER_API_KEY"):
+        media.videos(SCOPE, "clips", [job("four")])
+    assert stub.uploads == []
