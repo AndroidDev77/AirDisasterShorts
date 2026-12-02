@@ -13,8 +13,11 @@ CASE = """Below is the transcript of a documentary episode about one air acciden
 Extract the case file: the facts later steps will rely on. Use only what the transcript states. \
 Where the transcript does not give a value, use an empty string or 0 rather than guessing. \
 Dates are YYYY-MM-DD and timeline times are HH:MM (local time as given, or elapsed time if \
-that is all the episode offers). `livery_notes` describes the aircraft's paint scheme as the \
-episode shows or describes it, for use as an image reference.
+that is all the episode offers). Two fields describe how the aircraft looks, not what happened, \
+and a captions-only transcript rarely states them: for `engines` (the number of engines on \
+this aircraft type) and `livery_notes` (the airline's paint scheme in that year, for use as an \
+image reference), fill them from what the episode says or, failing that, from general \
+knowledge of the type and airline.
 
 Also pick the beats: the three to six moments that would make the strongest 60-90 second \
 short, ranked from 1 (strongest). Each beat has a title, a two-sentence summary and a \

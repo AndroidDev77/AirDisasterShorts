@@ -29,6 +29,11 @@ class Aircraft(BaseModel):
     livery_notes: str = ""
     engines: int = 2
 
+    @property
+    def engine_note(self) -> str:
+        """For prompts. An unknown count (0) is left out so it never reads as "0 engines"."""
+        return f"{self.engines} engines" if self.engines > 0 else "engine count per the type"
+
 
 class Route(BaseModel):
     model_config = ConfigDict(populate_by_name=True)

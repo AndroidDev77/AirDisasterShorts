@@ -95,7 +95,8 @@ def visual_verdict(ctx: Context, short: ShortDir, shot: Shot, case: CaseFile) ->
         schema=VisualVerdict, images=[*refs, *frames],
         prompt=prompts.VISUAL.format(
             ref_note=ref_note, setting=shot.setting, image_prompt=shot.image_prompt,
-            aircraft=f"{a.type}, {a.airline}, {a.engines} engines, livery: {a.livery_notes}"))
+            aircraft=f"{a.type}, {a.airline}, {a.engine_note}, "
+                     f"livery: {a.livery_notes or 'period-correct airline livery'}"))
 
 
 def check(ctx: Context, short: ShortDir, shots: list[Shot], case: CaseFile) -> None:

@@ -22,7 +22,7 @@ def ref_prompt(case: CaseFile, view: str) -> str:
     year = case.date[:4]
     return (
         f"{VIEWS[view]}. The aircraft is a {a.type} operated by {a.airline} in {year}, with "
-        f"{a.engines} engines. Livery: {a.livery_notes or 'period-correct airline livery'}. "
+        f"{a.engine_note}. Livery: {a.livery_notes or 'period-correct airline livery'}. "
         "Photoreal documentary reference photograph, accurate proportions, vertical 9:16 "
         "framing. No readable text, registrations or logos with lettering."
     )

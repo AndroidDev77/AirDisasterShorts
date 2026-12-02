@@ -153,12 +153,14 @@ Without it the final cut has narration only. Any audio the video model returns i
 
 ## Not verified yet
 
-This was built and tested without API keys, against stand-ins. Before the first paid run,
-check these against fal's model pages and adjust `airshorts.toml`:
+The first paid run (December 2026) confirmed the fal argument names, the model ids, the
+`Brian` voice and the Claude calls as they are in the code. Still unconfirmed:
 
-- The argument names sent to each fal model (`src/airshorts/clients/fal.py`), in particular
-  Seedance's `duration`, `resolution` and `generate_audio`, and `image_urls` on the image model.
-- The image model ids and `price_per_image`, and the ElevenLabs `voice` name.
+- The prices in `airshorts.toml` (`price_per_image`, `price_per_second`,
+  `price_per_1k_chars`). The cost log and the spending cap use them, so compare the log with
+  your fal and Claude bills.
+- The Wikipedia cross-check from a cloud server: Wikipedia answered 429 there, and the facts
+  stayed "unverified". Put report text in `sources/` to check against instead.
 
 Anything a model needs beyond the defaults can be added with `extra_args` in its config
 section. Uploading through the YouTube and TikTok APIs is not built; publishing is manual.

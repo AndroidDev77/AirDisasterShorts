@@ -18,7 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # Local tools that only real (non-offline) runs need.
-local = ["faster-whisper>=1.0", "yt-dlp"]
+# faster-whisper 1.2 passes av.open() an argument that av 19 removed.
+local = ["faster-whisper>=1.0", "av<19", "yt-dlp"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
