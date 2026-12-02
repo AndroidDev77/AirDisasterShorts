@@ -119,8 +119,9 @@ only read when the episode has no transcript yet; delete `transcript.json` to re
   call is compared with `spending_cap_per_short`. The run stops if it would go over. Raise
   the cap and run again to continue.
 - **Cost log.** Every call is logged with its units and cost: `airshorts costs <short>`.
-- **No text from the model.** Flight number, date and place are drawn by FFmpeg from each
-  shot's `overlay`; prompts forbid readable text, maps and graphic content.
+- **No text from the model.** Prompts forbid readable text, maps and graphic content. The
+  flight and date are drawn by FFmpeg over the opening shot only, from its `overlay` in
+  `shots.json`; add an `overlay` to another shot by hand if you want one there.
 
 ## Files
 
