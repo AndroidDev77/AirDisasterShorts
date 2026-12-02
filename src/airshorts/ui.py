@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import pipeline
+from . import pipeline, video_models
 from .context import Context
 from .db import BudgetExceeded
 from .steps.publish import record_urls
@@ -89,7 +89,8 @@ pre{white-space:pre-wrap;margin:0;font:13px/1.45 ui-monospace,monospace}
 pre.log{max-height:260px;overflow:auto;background:var(--bg);border-radius:6px;padding:.7rem}
 .flag{background:var(--warnbg);border:1px solid var(--warn);padding:.6rem 1rem;border-radius:8px;
 margin:0 0 1rem}
-input[type=text],textarea{width:100%;font:inherit;padding:.5rem .6rem;border:1px solid var(--line);
+input[type=text],textarea,select{width:100%;font:inherit;padding:.5rem .6rem;
+border:1px solid var(--line);
 border-radius:6px;background:var(--bg);color:var(--ink)}
 textarea{height:4.5rem} label{font-size:13px;color:var(--mute)}
 button{font:inherit;padding:.45rem 1.1rem;border-radius:6px;border:1px solid var(--line);
@@ -154,6 +155,13 @@ if (start) start.addEventListener('submit', async (event) => {
   }
 });
 """
+
+
+def seconds_note(seconds: list[int]) -> str:
+    """[5, 10] -> "5 or 10 seconds"; a full range -> "4 to 15 seconds"."""
+    if len(seconds) > 2 and seconds == list(range(seconds[0], seconds[-1] + 1)):
+        return f"{seconds[0]} to {seconds[-1]} seconds"
+    return " or ".join(", ".join(map(str, seconds)).rsplit(", ", 1)) + " seconds"
 
 
 @dataclass
@@ -353,6 +361,7 @@ class App:
             "before you approve the script. If YouTube refuses the download, get the captions "
             "(.vtt, .srt, .json3) or the audio yourself and choose that file here.</p>")
             + "</div>")
+        parts.append(self.video_card())
         rows = []
         for row in reversed(db.shorts()):
             short = self.ctx.short(row["id"])
@@ -372,6 +381,23 @@ class App:
                      f"across everything: ${total:.2f}. Cap per short: "
                      f"${cfg.spending_cap_per_short:.2f}.</p></div>")
         return self.page("Air Disaster Shorts", "".join(parts))
+
+    def video_card(self) -> str:
+        current = self.ctx.cfg.video.profile()
+        models = list(video_models.MODELS.values())
+        if current.key not in video_models.MODELS:
+            models.append(current)  # a custom endpoint from the configuration file
+        options = "".join(
+            f"<option value='{escape(m.key)}'{' selected' if m.key == current.key else ''}>"
+            f"{escape(m.label)}: {escape(m.price_note())}, clips of "
+            f"{escape(seconds_note(m.seconds))}</option>" for m in models)
+        return ("<div class='card'><h2>Video model</h2>" + self.form(
+            "/video-model",
+            f"<div class='row'><div><select name='model'>{options}</select></div>"
+            "<div><button>Use this model</button></div></div>"
+            "<p class='mute'>Used for every clip generated from now on, in the terminal too. "
+            "A shot is given the shortest clip that covers it and the rest is trimmed, so "
+            "models with fewer clip lengths pay for some unused seconds.</p>") + "</div>")
 
     # --- short page ---
 
@@ -669,10 +695,18 @@ class App:
         record_urls(short, {form["platform"][0].strip().lower(): url})
         return f"/short/{quote(short.id)}"
 
+    def do_video_model(self, form: dict[str, list[str]]) -> str:
+        if self.jobs.busy():
+            raise RuntimeError("A run is in progress. Change the video model when it finishes.")
+        if form["model"][0] != self.ctx.cfg.video.profile().key:
+            self.ctx.cfg.save_video_model(form["model"][0])
+        return "/"
+
     def handler(self) -> type[BaseHTTPRequestHandler]:
         app = self
         actions = {"/run": app.do_run, "/continue": app.do_continue, "/short": app.do_short,
-                   "/decide": app.do_decide, "/shot": app.do_shot, "/posted": app.do_posted}
+                   "/decide": app.do_decide, "/shot": app.do_shot, "/posted": app.do_posted,
+                   "/video-model": app.do_video_model}
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):

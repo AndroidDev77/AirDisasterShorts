@@ -249,3 +249,18 @@ def test_cli_runs_offline_from_a_config_file(tmp_path, monkeypatch):
     assert "does not exist" in cli("ingest", blocked, "--transcript", "nope.srt", code=2)
     assert "web app" in cli("ui", "--help")
     assert (tmp_path / "data/episodes/demo1/shorts/demo1-01/final.mp4").exists()
+
+
+def test_video_model_can_be_chosen_on_the_dashboard(ctx, ui):
+    status, body, _ = ui.get("/")
+    assert "Video model" in body and "Kling 2.6 Pro: $0.07 per second" in body
+    assert "<option value='kling-2.6-pro' selected>" in body
+    assert "$0.28 per 6s clip, $0.56 per 10s clip, clips of 6 or 10 seconds" in body
+
+    status, body, _ = ui.post("/video-model", model="veo-3.1-lite")
+    assert status == 200 and "<option value='veo-3.1-lite' selected>" in body
+    assert ctx.cfg.video.profile().model == "fal-ai/veo3.1/lite/image-to-video"
+    assert "veo-3.1-lite" in ctx.cfg.settings_path.read_text()
+
+    status, body, _ = ui.post("/video-model", model="made-up")
+    assert "Unknown video model" in body and ctx.cfg.video.model == "veo-3.1-lite"

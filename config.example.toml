@@ -17,15 +17,30 @@ edit_model = "fal-ai/nano-banana-pro/edit"   # used when reference images are at
 price_per_image = 0.15
 
 [video]
-# Seedance 2.0 tiers on fal: mini $0.1547, fast $0.2419, standard $0.3034 per second at 720p.
-model = "bytedance/seedance-2.0/fast/image-to-video"
+# The image-to-video model. Prices are for silent 720p clips on fal (checked 2026-12-02):
+#   kling-2.6-pro         $0.07 per second     clips of 5 or 10 seconds
+#   seedance-2.0-fast     $0.2419 per second   clips of 4 to 15 seconds
+#   veo-3.1-lite          $0.03 per second     clips of 4, 6 or 8 seconds
+#   hailuo-2.3-standard   $0.28 per 6s clip, $0.56 per 10s clip
+# Choosing one in the web app saves it in data/settings.json, which takes over from this line.
+model = "kling-2.6-pro"
 resolution = "720p"
-price_per_second = 0.2419
+# For a fal endpoint that is not listed above, give its id as `model` and describe it here.
+# It is sent Seedance's argument names. Listed models ignore these three.
+# price_per_second = 0.2419
+# min_seconds = 4
+# max_seconds = 15
 
 [voice]
 model = "fal-ai/elevenlabs/tts/eleven-v3"
 voice = "Brian"
 price_per_1k_chars = 0.10
+
+[style]
+# The look of every reference still, keyframe and clip.
+# "cartoon" = flat 2D animated-explainer look. "realistic" = photoreal documentary look.
+name = "cartoon"
+# look = "..."                   # optional: your own description of the look instead
 
 [whisper]
 model = "small.en"

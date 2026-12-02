@@ -2,44 +2,47 @@
 
 from __future__ import annotations
 
-import math
-
 from .. import ffmpeg, prompts
 from ..clients.base import ImageJob, VideoJob
 from ..context import Context
 from ..db import Scope
 from ..models import CaseFile, Shot, VisualVerdict
 from ..store import ShortDir
+from ..styles import Style
 
 
 class Held(RuntimeError):
     """The run is waiting on a human decision, not broken."""
 
 
-def keyframe_prompt(shot: Shot) -> str:
-    prompt = (f"{shot.image_prompt} Vertical 9:16 photoreal documentary still. No readable "
+def keyframe_prompt(shot: Shot, style: Style) -> str:
+    prompt = (f"{shot.image_prompt} Vertical 9:16 still. {style.look} No readable "
               "text, lettering, maps or diagrams anywhere in the image.")
     if shot.feedback:
         prompt += f" Fix these problems from the previous attempt: {shot.feedback}"
     return prompt
 
 
+def clip_prompt(shot: Shot, style: Style) -> str:
+    return f"{shot.motion_prompt} {style.motion}"
+
+
 def clip_seconds(ctx: Context, shot: Shot) -> int:
-    """Request the next whole second above the shot's length; FFmpeg trims the rest."""
-    c = ctx.cfg.video
-    return min(max(math.ceil(shot.duration), c.min_seconds), c.max_seconds)
+    """Request the shortest clip the model offers that covers the shot; FFmpeg trims the rest."""
+    return ctx.cfg.video.profile().seconds_for(shot.duration)
 
 
 def generate(ctx: Context, short: ShortDir, shots: list[Shot]) -> None:
     """Steps 8 and 9 for the given shots. Each batch is submitted together."""
     scope = Scope(short.episode.id, short.id)
     ep_dir = short.episode.dir
+    style = ctx.cfg.style.resolve()
     ctx.media.images(scope, "keyframes", [
-        ImageJob(prompt=keyframe_prompt(s), out=short.keyframe(s.id),
+        ImageJob(prompt=keyframe_prompt(s, style), out=short.keyframe(s.id),
                  refs=[ep_dir / r for r in s.refs if (ep_dir / r).exists()], salt=str(s.takes))
         for s in shots if not short.keyframe(s.id).exists()])
     ctx.media.videos(scope, "clips", [
-        VideoJob(prompt=s.motion_prompt, image=short.keyframe(s.id),
+        VideoJob(prompt=clip_prompt(s, style), image=short.keyframe(s.id),
                  seconds=clip_seconds(ctx, s), out=short.clip(s.id), salt=str(s.takes))
         for s in shots if not short.clip(s.id).exists()])
     for shot in shots:
@@ -59,7 +62,7 @@ def technical_problems(ctx: Context, short: ShortDir, shot: Shot) -> list[str]:
     if not info.has_video:
         return ["no video stream"]
     problems = []
-    needed = min(shot.duration, ctx.cfg.video.max_seconds)
+    needed = min(shot.duration, ctx.cfg.video.profile().seconds[-1])
     if info.duration < needed - 0.1:
         problems.append(f"clip is {info.duration:.2f}s, shot needs {needed:.2f}s")
     if min(info.width, info.height) < c.min_short_side:
@@ -95,6 +98,7 @@ def visual_verdict(ctx: Context, short: ShortDir, shot: Shot, case: CaseFile) ->
         schema=VisualVerdict, images=[*refs, *frames],
         prompt=prompts.VISUAL.format(
             ref_note=ref_note, setting=shot.setting, image_prompt=shot.image_prompt,
+            style_look=ctx.cfg.style.resolve().look,
             aircraft=f"{a.type}, {a.airline}, {a.engine_note}, "
                      f"livery: {a.livery_notes or 'period-correct airline livery'}"))
 
