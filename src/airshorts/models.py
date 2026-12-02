@@ -105,7 +105,7 @@ class Shot(BaseModel):
     # Generations ever made for this shot. Unlike `attempts` it never resets, so every retry
     # gets a fresh cache key.
     takes: int = 0
-    # Text FFmpeg draws over the shot (flight number, date, place). Never asked of the model.
+    # Text FFmpeg draws over the shot. Only the opening shot gets one (flight and date).
     overlay: str | None = None
     # Why the last attempt was rejected; folded into the next image prompt.
     feedback: str | None = None

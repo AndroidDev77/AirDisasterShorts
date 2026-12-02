@@ -44,6 +44,8 @@ def test_full_run_stops_at_both_approvals_and_publishes(ctx, source):
     assert "approval 2" in pipeline.run(ctx, source)
     shots = short.load_shots()
     assert [s.script_line for s in shots] == LINES
+    assert [s.overlay for s in shots] == ["Coastal Air 204", None, None, None], \
+        "only the opening shot carries an overlay, whatever the planner returns"
     assert all(s.status == "passed" and s.attempts == 1 for s in shots)
     assert all(short.clip(s.id).exists() and short.keyframe(s.id).exists() for s in shots)
     assert shots[0].start == 0 and shots[1].start == pytest.approx(shots[0].duration)

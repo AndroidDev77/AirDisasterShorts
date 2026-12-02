@@ -101,14 +101,14 @@ For each line return:
 engine count and placement, time of day, weather, camera position and framing. Vertical \
 framing. {style_planning}
 - `motion_prompt`: what moves, and one simple camera move. Keep it physically plausible.
-- `overlay`: short text for the editor to draw over the shot (flight number, date, place, \
-altitude), or an empty string. Use an overlay on the opening shot and wherever a place or \
-time needs establishing.
+- `overlay`: for line 1 only, the flight and date for the editor to draw over the opening \
+shot, under 40 characters (for example "Coastal Air 204 · March 3, 1998"). An empty string \
+for every other line: the narration and captions carry the rest.
 
 Rules that follow from AI video:
 - No readable text anywhere in the image: no registrations, signs, instrument labels, \
-newspapers or documents. Facts in text form go in `overlay`.
-- No maps, route lines or diagrams. Establish location with a wide shot plus an overlay.
+newspapers or documents. Facts are carried by the narration, not by text in the picture.
+- No maps, route lines or diagrams. Establish location with a wide shot.
 - Restraint at impact. Do not show people in distress, injuries, bodies or the moment of \
 impact. Convey it with exterior, distant or aftermath shots.
 - No identifiable real people. Crew and passengers are seen from behind, in silhouette or as \

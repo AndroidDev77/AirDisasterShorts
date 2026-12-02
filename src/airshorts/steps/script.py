@@ -88,7 +88,8 @@ def _plan_shots(ctx: Context, scope: Scope, case: CaseFile, lines: list[str]) ->
             id=f"s{i:02d}", script_line=line, start=round(t, 2), duration=seconds,
             setting=draft.setting, refs=REFS_FOR[draft.setting],
             image_prompt=draft.image_prompt, motion_prompt=draft.motion_prompt,
-            overlay=draft.overlay.strip() or None))
+            # Only the opening shot carries an overlay, whatever the planner returns.
+            overlay=(draft.overlay.strip() or None) if i == 1 else None))
         t += seconds
     return shots
 

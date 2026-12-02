@@ -118,7 +118,8 @@ class FakeLLM(LLM):
         return ShotListDraft(shots=[
             ShotDraft(line=int(n), setting=settings[i % len(settings)],
                       image_prompt=f"Offline sample keyframe for line {n}",
-                      motion_prompt="Slow push in", overlay="Coastal Air 204" if i == 0 else "")
+                      motion_prompt="Slow push in",
+                      overlay="Coastal Air 204" if i == 0 else "Somewhere")
             for i, n in enumerate(lines)])
 
     def _FramePicks(self, prompt, images):
