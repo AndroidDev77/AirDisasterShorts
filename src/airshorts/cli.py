@@ -1,4 +1,4 @@
-"""Command line: ingest, script, render, review, publish, and run to chain them."""
+"""Command line: ingest, script, render, review, publish, run to chain them, and ui."""
 
 from __future__ import annotations
 
@@ -109,19 +109,37 @@ def run(ctx: Context, source: str, episode_id: str | None, beat: int) -> None:
     click.echo(pipeline.run(ctx, source, episode_id, beat))
 
 
-@main.command()
-@click.option("--port", default=8765, show_default=True)
-@click.pass_obj
-def review(ctx: Context, port: int) -> None:
-    """Open the local review page with approve and reject buttons."""
-    from .review import make_server
+def _serve(ctx: Context, port: int, open_browser: bool) -> None:
+    from .ui import make_server
 
     server, _ = make_server(ctx, port)
-    click.echo(f"Review page: http://127.0.0.1:{port}/  (Ctrl+C to stop)")
+    url = f"http://127.0.0.1:{port}/"
+    click.echo(f"Air Disaster Shorts is at {url}  (Ctrl+C to stop)")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+
+
+@main.command()
+@click.option("--port", default=8765, show_default=True)
+@click.option("--no-browser", is_flag=True, help="Do not open the page in a browser.")
+@click.pass_obj
+def ui(ctx: Context, port: int, no_browser: bool) -> None:
+    """Open the local web app: start runs, watch steps, approve, see costs."""
+    _serve(ctx, port, not no_browser)
+
+
+@main.command()
+@click.option("--port", default=8765, show_default=True)
+@click.pass_obj
+def review(ctx: Context, port: int) -> None:
+    """Same as `ui`, without opening a browser."""
+    _serve(ctx, port, False)
 
 
 @main.command()
