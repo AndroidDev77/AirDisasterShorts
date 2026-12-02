@@ -5,7 +5,7 @@ import urllib.request
 
 import pytest
 from click.testing import CliRunner
-from helpers import needs_ffmpeg
+from helpers import MARKER, needs_ffmpeg
 
 from airshorts import pipeline
 from airshorts.cli import main
@@ -98,7 +98,7 @@ def test_whole_short_can_be_driven_from_the_browser(ctx, source, ui):
 def test_posts_need_the_page_token_and_one_run_at_a_time(ctx, source, ui):
     assert ui.post("/run", token=False, source=source)[0] == 403
     assert ctx.db.shorts() == []
-    assert "Enter an episode URL" in ui.post("/run", source="  ")[1]
+    assert "Enter an episode URL or choose a file" in ui.post("/run", source="  ")[1]
     assert ui.post("/continue", short="nope")[0] == 400
     assert ui.post("/nope")[0] == 404
 
@@ -110,6 +110,52 @@ def test_posts_need_the_page_token_and_one_run_at_a_time(ctx, source, ui):
     release.set()
     ui.app.jobs.wait()
     assert ui.app.state(None)["running"] is False
+
+
+def upload(ui, name, data, token=None):
+    request = urllib.request.Request(
+        f"{ui.base}/upload?name={urllib.parse.quote(name)}", data=data,
+        headers={"X-Token": ui.app.token if token is None else token})
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def test_start_from_an_uploaded_captions_file(ctx, ui):
+    import json
+
+    body = ui.get("/")[1]
+    assert "type='file'" in body and "id='start'" in body and "/upload?name=" in body
+    vtt = f"WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n{MARKER} lost both engines\n".encode()
+
+    assert upload(ui, "captions.vtt", vtt, token="wrong")[0] == 403
+    status, text = upload(ui, "notes.exe", b"x")
+    assert status == 400 and "not a captions, transcript or audio file" in text
+    assert upload(ui, "captions.vtt", b"")[0] == 400
+    assert not list(ctx.cfg.uploads_dir.glob("*")) if ctx.cfg.uploads_dir.exists() else True
+
+    status, text = upload(ui, "../../My Episode.vtt", vtt)
+    saved = json.loads(text)["upload"]
+    assert status == 200 and saved.endswith("-My Episode.vtt")
+    assert (ctx.cfg.uploads_dir / saved).read_bytes() == vtt
+    served = ui.get("/files/../uploads/" + urllib.parse.quote(saved))
+    assert served[0] == 404, "uploads are not served back"
+
+    # A URL plus a file: the episode keeps the URL, and nothing is downloaded.
+    url = "https://www.youtube.com/watch?v=Blocked1"
+    status, body, _ = ui.post("/run", source=url, upload=saved)
+    assert "blocked1-01" in body and "Waiting on approval 1" in body
+    assert "Using " + saved in body
+    assert MARKER in ctx.episode("blocked1").load_transcript().text
+
+    # A file on its own is known by its name.
+    status, body, _ = ui.post("/run", upload=saved)
+    assert "my-episode-01" in body and ctx.db.episode("my-episode")["source"] == "My Episode.vtt"
+
+    for bad in ("nope.vtt", "../state.db", f"../uploads/{saved}"):
+        assert "uploaded file was not found" in ui.post("/run", source=url, upload=bad)[1]
 
 
 def test_state_endpoint_reports_changes_and_the_log(ctx, source, ui):
@@ -196,5 +242,10 @@ def test_cli_runs_offline_from_a_config_file(tmp_path, monkeypatch):
     assert "Mark it as AI-generated" in cli("publish", "demo1-01", "--url", "youtube=https://y/1")
     assert "Total: $0.00" in cli("costs")
     assert "Unknown short" in cli("render", "nope", code=1)
+    (tmp_path / "subs.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nBoth engines quit.\n")
+    blocked = "https://www.youtube.com/watch?v=Demo2"
+    assert "waiting on approval 1" in cli("run", blocked, "--transcript", "subs.srt")
+    assert "Both engines quit." in (tmp_path / "data/episodes/demo2/transcript.json").read_text()
+    assert "does not exist" in cli("ingest", blocked, "--transcript", "nope.srt", code=2)
     assert "web app" in cli("ui", "--help")
     assert (tmp_path / "data/episodes/demo1/shorts/demo1-01/final.mp4").exists()

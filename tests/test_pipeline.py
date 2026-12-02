@@ -240,3 +240,24 @@ def test_sound_library_is_mixed_in_when_present(ctx, source, tmp_path):
     short = to_gate_two(ctx, source)
     info = ffmpeg.probe(short.final)
     assert info.has_audio and (info.width, info.height) == (180, 320)
+
+
+def test_ingest_starts_from_a_supplied_file_instead_of_the_url(ctx, tmp_path):
+    url = "https://www.youtube.com/watch?v=Blocked1"
+    captions = tmp_path / "captions.vtt"
+    captions.write_text(f"WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n{MARKER} lost both engines\n")
+    with pytest.raises(FileNotFoundError):
+        pipeline.ingest(ctx, url, transcript_file=tmp_path / "missing.vtt")
+    assert ctx.db.step_status("blocked1", "transcript") == "failed"
+
+    ep = pipeline.ingest(ctx, url, transcript_file=captions)
+    saved = ep.load_transcript()
+    assert ep.id == "blocked1" and saved.source == url, "the episode is still known by its URL"
+    assert saved.text == f"{MARKER} lost both engines" and saved.words[0].start == 1.0
+    assert "Using captions.vtt instead of downloading." in ctx.logs
+
+    other = tmp_path / "other.txt"
+    other.write_text("A different transcript.")
+    pipeline.ingest(ctx, url, transcript_file=other)
+    assert MARKER in ep.load_transcript().text and any("was not used" in m for m in ctx.logs)
+    assert pipeline.ingest(ctx, url).id == "blocked1", "later runs need only the URL"

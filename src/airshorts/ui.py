@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
+import re
 import secrets
 import threading
 import time
@@ -12,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import pipeline
@@ -19,6 +21,7 @@ from .context import Context
 from .db import BudgetExceeded
 from .steps.publish import record_urls
 from .steps.render import Held
+from .steps.transcript import AUDIO_EXTS, CAPTION_EXTS, episode_id_for
 from .store import ShortDir, read_json
 
 # (scope, key, number, label). The scope says whose step it is; a gate is an approval.
@@ -39,6 +42,9 @@ STEPS = [
 ]
 MARKS = {"done": "✓", "approved": "✓", "running": "●", "failed": "✕", "rejected": "✕",
          "waiting": "!", "pending": "!", "interrupted": "✕"}
+
+UPLOAD_EXTS = sorted(CAPTION_EXTS | AUDIO_EXTS | {".json3", ".json", ".txt"})
+MAX_UPLOAD = 4 * 1024**3  # bytes; a full episode's audio is far below this
 
 CSS = """
 :root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#dedcd6;--accent:#0b5fa5;
@@ -112,7 +118,8 @@ async function tick() {
     }
     const typing = ['TEXTAREA', 'INPUT'].includes((document.activeElement || {}).tagName)
       && document.activeElement.value;
-    if (version !== null && state.version !== version && !typing) return location.reload();
+    if (version !== null && state.version !== version && !typing && !window.uploading)
+      return location.reload();
     if (version === null) version = state.version;
     if (state.running) wait = 1500;
   } catch (e) {}
@@ -120,6 +127,32 @@ async function tick() {
 }
 const log = document.getElementById('log'); if (log) log.scrollTop = log.scrollHeight;
 tick();
+"""
+
+
+# The chosen file is sent on its own first, as the raw request body, so a large audio file is
+# streamed to disk. The form then goes in as usual, naming the saved file.
+UPLOAD_JS = """
+const start = document.getElementById('start');
+if (start) start.addEventListener('submit', async (event) => {
+  const file = start.elements.file.files[0];
+  if (!file || start.elements.upload.value) return;
+  event.preventDefault();
+  const button = start.querySelector('button'), note = document.getElementById('upload-note');
+  window.uploading = true; button.disabled = true;
+  note.textContent = 'Uploading ' + file.name + '...';
+  try {
+    const response = await fetch('/upload?name=' + encodeURIComponent(file.name),
+      {method: 'POST', body: file, headers: {'X-Token': start.elements.token.value}});
+    const text = await response.text();
+    if (!response.ok) throw new Error(text);
+    start.elements.upload.value = JSON.parse(text).upload;
+    start.submit();
+  } catch (e) {
+    window.uploading = false; button.disabled = false;
+    note.textContent = 'The upload failed: ' + e.message;
+  }
+});
 """
 
 
@@ -268,12 +301,14 @@ class App:
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>{escape(title)}</title><style>{CSS}</style></head><body>"
             f"<header class='top'><a href='/'>Air Disaster Shorts</a><span>{escape(mode)}</span>"
-            f"</header><main>{body}</main><script>{script}</script></body></html>").encode()
+            f"</header><main>{body}</main><script>{script}{UPLOAD_JS}</script></body></html>"
+        ).encode()
 
     def form(self, action: str, inner: str, **hidden: str) -> str:
         fields = "".join(f"<input type='hidden' name='{k}' value='{escape(v)}'>"
                          for k, v in {"token": self.token, **hidden}.items())
-        return f"<form method='post' action='{action}'>{fields}{inner}</form>"
+        mark = " id='start'" if action == "/run" else ""
+        return f"<form method='post' action='{action}'{mark}>{fields}{inner}</form>"
 
     def file_url(self, path) -> str:
         rel = path.resolve().relative_to(self.ctx.cfg.episodes_dir.resolve())
@@ -302,15 +337,22 @@ class App:
         parts.append("<div class='card'><h2>Start a short</h2>" + self.form(
             "/run",
             "<p><label>Episode URL, or a path to a transcript or audio file</label>"
-            "<input type='text' name='source' required "
+            "<input type='text' name='source' "
             "placeholder='https://www.youtube.com/watch?v=...'></p>"
+            "<p><label>Captions or audio file (optional). With a file, nothing is downloaded "
+            "from the URL.</label><br>"
+            f"<input type='file' name='file' accept='{','.join(UPLOAD_EXTS)}'>"
+            "<input type='hidden' name='upload' value=''> "
+            "<span class='mute' id='upload-note'></span></p>"
             "<div class='row'><div><label>Episode id (optional)</label>"
             "<input type='text' name='episode_id' placeholder='derived from the URL'></div>"
             "<div><label>Beat to build on</label>"
             "<input type='text' name='beat' value='1'></div>"
             "<div><button class='primary'>Run to the first approval</button></div></div>"
             "<p class='mute'>Runs steps 1 to 5, then waits for you. Nothing is spent on video "
-            "before you approve the script.</p>") + "</div>")
+            "before you approve the script. If YouTube refuses the download, get the captions "
+            "(.vtt, .srt, .json3) or the audio yourself and choose that file here.</p>")
+            + "</div>")
         rows = []
         for row in reversed(db.shorts()):
             short = self.ctx.short(row["id"])
@@ -533,15 +575,49 @@ class App:
         self._start(label, short_id, lambda job: pipeline.advance(self.ctx, short_id))
         return f"/short/{quote(short_id)}"
 
+    def save_upload(self, name: str, stream, length: int) -> str:
+        """Stream an uploaded file into the uploads folder. Returns the name it was saved as."""
+        name = Path(name.replace("\\", "/")).name
+        suffix = Path(name).suffix.lower()
+        if suffix not in UPLOAD_EXTS:
+            raise ValueError(f"{name or 'That file'} is not a captions, transcript or audio "
+                             f"file. Use one of: {', '.join(UPLOAD_EXTS)}")
+        if not 0 < length <= MAX_UPLOAD:
+            raise ValueError("The file is empty or too large.")
+        stem = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(name).stem).strip(" .") or "upload"
+        saved = f"{secrets.token_hex(4)}-{stem}{suffix}"
+        folder = self.ctx.cfg.uploads_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = folder / (saved + ".part")
+        with tmp.open("wb") as out:
+            while length > 0:
+                chunk = stream.read(min(length, 1 << 20))
+                if not chunk:
+                    tmp.unlink()
+                    raise ValueError("The upload was cut off. Try again.")
+                out.write(chunk)
+                length -= len(chunk)
+        tmp.replace(folder / saved)
+        return saved
+
     def do_run(self, form: dict[str, list[str]]) -> str:
         source = form.get("source", [""])[0].strip()
-        if not source:
-            raise ValueError("Enter an episode URL or file path.")
+        upload = form.get("upload", [""])[0]
         episode_id = form.get("episode_id", [""])[0].strip() or None
+        transcript_file = None
+        if upload:
+            transcript_file = self.ctx.cfg.uploads_dir / Path(upload).name
+            if Path(upload).name != upload or not transcript_file.is_file():
+                raise ValueError("The uploaded file was not found. Choose it again.")
+            if not source:  # known by the file's own name, without the random prefix
+                source = upload.split("-", 1)[1]
+                episode_id = episode_id or episode_id_for(source)
+        if not source:
+            raise ValueError("Enter an episode URL or choose a file.")
         beat = int(form.get("beat", ["1"])[0] or 1)
 
         def work(job: Job) -> str:
-            ep = pipeline.ingest(self.ctx, source, episode_id)
+            ep = pipeline.ingest(self.ctx, source, episode_id, transcript_file)
             shorts = self.ctx.db.shorts(ep.id)
             job.target = shorts[-1]["id"] if shorts else self.ctx.db.add_short(ep.id, beat)
             self.jobs.last[job.target] = job
@@ -650,8 +726,22 @@ class App:
                 except KeyError as e:
                     self._send(404, str(e.args[0]).encode(), "text/plain")
 
+            def _upload(self, url, length: int):
+                self.close_connection = True  # the body may not have been read to the end
+                if self.headers.get("X-Token") != app.token:
+                    return self._send(403, b"Bad token", "text/plain")
+                try:
+                    name = parse_qs(url.query).get("name", [""])[0]
+                    saved = app.save_upload(name, self.rfile, length)
+                except ValueError as e:
+                    return self._send(400, str(e).encode(), "text/plain")
+                self._send(200, json.dumps({"upload": saved}).encode(), "application/json")
+
             def do_POST(self):
                 length = int(self.headers.get("Content-Length", 0))
+                url = urlparse(self.path)
+                if url.path == "/upload":
+                    return self._upload(url, length)
                 form = parse_qs(self.rfile.read(length).decode())
                 if form.get("token", [""])[0] != app.token:
                     return self._send(403, b"Bad token", "text/plain")
