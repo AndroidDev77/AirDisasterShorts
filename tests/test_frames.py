@@ -75,7 +75,8 @@ def test_video_frames_become_references_for_stills_and_keyframes(ctx, source, vi
     for shot in shots:
         job = by_shot[shot.id]
         assert [ep.dir / f for f in shot.frames] == job.refs[len(shot.refs):]
-        assert (prompts.FRAME_REFS in job.prompt) == bool(shot.frames)
+        assert ("Recreate the first one as this shot" in job.prompt) == bool(shot.frames)
+        assert prompts.FRAME_REFS not in job.prompt
     # Frames are references only: the final cut is built from generated clips.
     assert short.final.exists()
 

@@ -184,7 +184,17 @@ frame fits: a wrong reference is worse than none.
 {targets}
 </targets>"""
 
-# Added to an image prompt when frames from the episode are attached.
+# Added to a keyframe prompt when screenshots from the episode were matched to the shot.
+FRAME_RECREATE = (
+    " The last {n} attached image(s) are screenshots from the documentary, best match first. "
+    "Recreate the first one as this shot, redrawn in the style described: keep its framing, "
+    "camera angle and what it shows of the aircraft, adapted to vertical 9:16. Match the "
+    "aircraft's shape, engine placement, paint scheme and interior layout exactly. Leave out "
+    "any recognisable faces, captions, logos and watermarks, and nothing may look like a "
+    "photograph or a copy of the screenshot's pixels."
+)
+
+# Added to a reference still's prompt when frames from the episode are attached.
 FRAME_REFS = (
     " The attached documentary frames show the real aircraft: match its shape, proportions, "
     "engine placement, paint scheme and interior layout. Draw a new image in the style "

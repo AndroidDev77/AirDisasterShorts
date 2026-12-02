@@ -158,9 +158,12 @@ airshorts run episode.mp4      # a video source is transcribed and used for fram
   the aircraft from outside, the flight deck and the cabin, and then up to two frames for
   each shot. That is two small Claude calls per short. Interviews, faces, title cards and
   on-screen text are never picked.
-- The picked frames are attached as references when the reference stills and the keyframes
-  are generated. The image model is told to match the aircraft and redraw it in the
-  configured style, not to copy the frame.
+- The frames picked for the four views are attached when the reference stills are generated,
+  so the aircraft is drawn from the real pictures.
+- Each shot's keyframe is a recreation of its best-matching screenshot: same framing and
+  aircraft, redrawn in the configured style, without faces, captions, logos or watermarks.
+  The video model then animates that keyframe. A shot with no matching screenshot is drawn
+  from its prompt and the reference stills.
 
 **No frame from the episode is put in the short.** Everything on screen is still generated.
 The picked frames are uploaded to fal and the contact sheets to Claude. The file itself is

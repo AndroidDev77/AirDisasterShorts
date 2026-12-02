@@ -19,7 +19,7 @@ def keyframe_prompt(shot: Shot, style: Style) -> str:
     prompt = (f"{shot.image_prompt} Vertical 9:16 still. {style.look} No readable "
               "text, lettering, maps or diagrams anywhere in the image.")
     if shot.frames:
-        prompt += prompts.FRAME_REFS
+        prompt += prompts.FRAME_RECREATE.format(n=len(shot.frames))
     if shot.feedback:
         prompt += f" Fix these problems from the previous attempt: {shot.feedback}"
     return prompt
