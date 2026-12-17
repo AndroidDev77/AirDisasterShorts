@@ -65,7 +65,8 @@ class VoiceConfig(BaseModel):
 
 
 class StyleConfig(BaseModel):
-    # A preset from styles.py: "cartoon" (animated explainer look) or "realistic".
+    # A preset from styles.py: "cartoon" (bold look made for Shorts), "flat" (calmer
+    # explainer look) or "realistic".
     name: str = "cartoon"
     # Optional. Your own description of the look, replacing the preset's.
     look: str = ""

@@ -38,7 +38,8 @@ price_per_1k_chars = 0.10
 
 [style]
 # The look of every reference still, keyframe and clip.
-# "cartoon" = flat 2D animated-explainer look. "realistic" = photoreal documentary look.
+# "cartoon" = bold, high-contrast 2D look made for Shorts. "flat" = calmer flat explainer look.
+# "realistic" = photoreal documentary look.
 name = "cartoon"
 # look = "..."                   # optional: your own description of the look instead
 
