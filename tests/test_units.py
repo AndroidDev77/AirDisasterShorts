@@ -291,3 +291,13 @@ def test_a_sale_lowers_the_price_only_until_it_ends():
     assert [flux.price(10, datetime(2026, 12, d, tzinfo=UTC)) for d in (20, 24)] == \
         [pytest.approx(0.60), pytest.approx(0.90)]
     assert flux.price(10, datetime(2027, 1, 7, tzinfo=UTC)) == pytest.approx(1.20)
+
+
+def test_overlays_are_off_unless_asked_for():
+    from airshorts.config import OutputConfig
+    from airshorts.steps.assemble import _draws_overlay
+
+    assert OutputConfig().overlays == "none"
+    assert not _draws_overlay("none", first=True)
+    assert _draws_overlay("first", first=True) and not _draws_overlay("first", first=False)
+    assert _draws_overlay("all", first=False)

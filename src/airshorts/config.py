@@ -105,6 +105,9 @@ class OutputConfig(BaseModel):
     max_runtime: float = 90.0
     tail_seconds: float = 0.5
     font: str = "Sans"
+    # The fact label drawn near the top of a shot: "none", "first" (opening shot only) or
+    # "all". The captions are separate and always drawn.
+    overlays: Literal["none", "first", "all"] = "none"
     caption_font_size: int = 84
     caption_words: int = 3
     music_volume: float = 0.12

@@ -35,13 +35,18 @@ def pick_sfx(sounds: Path, setting: str) -> Path | None:
     return files[0] if files else None
 
 
-def _segment(ctx: Context, short: ShortDir, shot: Shot, frames: int) -> str:
+def _draws_overlay(mode: str, first: bool) -> bool:
+    """Whether a shot's label is drawn: on no shot, on the opening shot only, or on every shot."""
+    return mode == "all" or (mode == "first" and first)
+
+
+def _segment(ctx: Context, short: ShortDir, shot: Shot, frames: int, first: bool = False) -> str:
     """Trim one clip to its exact frame count, upscale to the output size, draw its overlay."""
     o = ctx.cfg.output
     vf = (f"tpad=stop_mode=clone:stop_duration=30,"
           f"scale={o.width}:{o.height}:force_original_aspect_ratio=increase:flags=lanczos,"
           f"crop={o.width}:{o.height},fps={o.fps},setsar=1")
-    if shot.overlay:
+    if shot.overlay and _draws_overlay(o.overlays, first):
         # Facts are drawn here because video models garble text. textfile avoids escaping.
         write_text(short.work / f"overlay_{shot.id}.txt", shot.overlay)
         vf += (f",drawtext=textfile=overlay_{shot.id}.txt:font={o.font}:fontcolor=white:"
@@ -65,7 +70,7 @@ def assemble(ctx: Context, short: ShortDir) -> None:
     segments = []
     for shot in shots:
         frames = round((shot.start + shot.duration) * o.fps) - round(shot.start * o.fps)
-        segments.append(_segment(ctx, short, shot, max(frames, 1)))
+        segments.append(_segment(ctx, short, shot, max(frames, 1), first=shot is shots[0]))
     write_text(short.work / "segments.txt", "".join(f"file '{s}'\n" for s in segments))
     write_text(short.work / "captions.ass", build_ass(words, o))
 
