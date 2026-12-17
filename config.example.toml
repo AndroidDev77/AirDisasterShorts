@@ -65,6 +65,8 @@ height = 1920
 fps = 30
 min_runtime = 60
 max_runtime = 90
+overlays = "none"                # fact label near the top of a shot: "none", "first" (opening
+                                 # shot only) or "all". Captions are always drawn.
 
 [checks]
 max_attempts = 3

@@ -14,17 +14,28 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 VIEWS = {
     "exterior_side": "Side-on exterior view of the whole aircraft in level flight, clear sky",
     "front_three_quarter": "Front three-quarter exterior view of the aircraft on final approach",
-    "cockpit": "Flight deck interior seen from behind the two pilot seats, no people",
-    "cabin": "Passenger cabin interior looking down the aisle, seats empty",
+    "cockpit": "Flight deck interior seen from behind the two pilot seats, no people, only empty "
+               "sky through the windscreen and no other aircraft",
+    "cabin": "Passenger cabin interior looking down the aisle, seats empty, only sky through "
+             "the windows",
 }
+INTERIOR = {"cockpit", "cabin"}
 
 
 def ref_prompt(case: CaseFile, view: str, style: Style) -> str:
     a = case.aircraft
     year = case.date[:4]
+    if view in INTERIOR:
+        # The livery belongs to the outside. Describing it here gets a second aircraft drawn
+        # through the windows.
+        subject = (f"Upright view from inside a {a.type} of {year}; the outside of the "
+                   "aircraft is not visible. ")
+    else:
+        subject = (f"The aircraft is a {a.type} operated by {a.airline} in {year}, with "
+                   f"{a.engine_note}. Livery: "
+                   f"{a.livery_notes or 'period-correct airline livery'}. ")
     return (
-        f"{VIEWS[view]}. The aircraft is a {a.type} operated by {a.airline} in {year}, with "
-        f"{a.engine_note}. Livery: {a.livery_notes or 'period-correct airline livery'}. "
+        f"{VIEWS[view]}. {subject}"
         f"Reference image with accurate proportions, vertical 9:16 framing. {style.look} "
         "No readable text, registrations or logos with lettering."
     )
