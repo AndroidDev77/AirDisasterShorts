@@ -33,9 +33,9 @@ class ImageConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
-    # A short name from video_models.py (kling-2.6-pro, veo-3.1-lite, seedance-2.0-fast,
-    # hailuo-2.3-standard) or any fal image-to-video endpoint id.
-    model: str = "kling-2.6-pro"
+    # A short name from video_models.py (`airshorts models` lists them) or any fal
+    # image-to-video endpoint id.
+    model: str = video_models.DEFAULT
     resolution: str = "720p"
     aspect_ratio: str = "9:16"
     # These three describe an endpoint that is not one of the known models. A known model
@@ -172,6 +172,13 @@ class Config(BaseModel):
             saved = json.loads(self.settings_path.read_text())
             if saved.get("video_model"):
                 self.video.model = saved["video_model"]
+
+    def use_video_model(self, name: str) -> None:
+        """Choose the model for this process only. Wins over the file and the web app."""
+        if video_models.find(name) is None and "/" not in name:
+            raise ValueError(f"Unknown video model: {name}. Choose one of: "
+                             f"{video_models.names()}, or give a fal endpoint id.")
+        self.video.model = name
 
     def save_video_model(self, name: str) -> None:
         if video_models.find(name) is None:

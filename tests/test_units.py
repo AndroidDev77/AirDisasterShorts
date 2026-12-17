@@ -237,3 +237,54 @@ def test_video_models_clip_lengths_prices_and_saved_choice(tmp_path):
     assert load_config(path).video.profile().key == "kling-2.6-pro"
     with pytest.raises(ValueError, match="Unknown video model"):
         cfg.save_video_model("nope")
+
+
+def test_every_video_model_builds_a_request_and_a_price():
+    from airshorts import video_models
+
+    assert len(video_models.MODELS) >= 30 and video_models.DEFAULT in video_models.MODELS
+    endpoints = [m.model for m in video_models.MODELS.values()]
+    assert len(set(endpoints)) == len(endpoints)
+    for m in video_models.MODELS.values():
+        assert m.seconds == sorted(m.seconds) and m.seconds[0] >= 1, m.key
+        for seconds in m.seconds:
+            assert m.price(seconds) > 0, m.key
+        args = m.arguments("push in", "https://fal.test/a.png", m.seconds[0],
+                           resolution="720p", aspect_ratio="9:16", extra={})
+        assert args[m.image_arg] == "https://fal.test/a.png" and args["prompt"] == "push in"
+        assert isinstance(args["duration"], int if m.duration_as == "int" else str), m.key
+        # No profile asks for audio: the short has its own narration.
+        assert not any(args.get(k) for k in ("generate_audio", "audio", "generate_audio_switch"))
+
+    muse = video_models.MODELS["muse-video-2"]
+    assert muse.arguments("p", "u", 7, resolution="720p", aspect_ratio="9:16", extra={}) == {
+        "prompt": "p", "image_url": "u", "duration": 7, "resolution": "720p",
+        "aspect_ratio": "9:16"}
+    wan = video_models.MODELS["wan-3.0"].arguments(
+        "p", "u", 5, resolution="720p", aspect_ratio="9:16", extra={})
+    assert wan["start_image_url"] == "u" and wan["audio"] is False
+    h3 = video_models.MODELS["h3-max-turbo"].arguments(
+        "p", "u", 5, resolution="720p", aspect_ratio="9:16", extra={})
+    assert h3["resolution"] == "768P" and h3["prompt_expansion_mode"] == "balanced"
+    ray = video_models.MODELS["ray-3.2"]
+    assert ray.seconds_for(8) == 5 and ray.price(5) == 0.30
+    assert ray.arguments("p", "u", 5, resolution="720p", aspect_ratio="9:16",
+                         extra={})["duration"] == "5s"
+    assert video_models.MODELS["grok-imagine-1.5-lite"].price(5) == pytest.approx(0.16)
+
+
+def test_a_sale_lowers_the_price_only_until_it_ends():
+    from datetime import UTC, datetime
+
+    from airshorts import video_models
+
+    muse, flux = video_models.MODELS["muse-video-2"], video_models.MODELS["flux-3.1-video"]
+    december, january = datetime(2026, 12, 17, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC)
+    assert muse.price(5, december) == pytest.approx(0.20)
+    assert muse.price(5, january) == pytest.approx(0.40)
+    assert muse.price_note(december) == "$0.04 per second (50% off until 1 Jan)"
+    assert muse.price_note(january) == "$0.08 per second"
+    # Flux steps from half price to a quarter off, then to list price.
+    assert [flux.price(10, datetime(2026, 12, d, tzinfo=UTC)) for d in (20, 24)] == \
+        [pytest.approx(0.60), pytest.approx(0.90)]
+    assert flux.price(10, datetime(2027, 1, 7, tzinfo=UTC)) == pytest.approx(1.20)
