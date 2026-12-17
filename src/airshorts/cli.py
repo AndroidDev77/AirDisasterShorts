@@ -166,7 +166,7 @@ def models(ctx: Context) -> None:
     known = sorted(video_models.MODELS.values(), key=per_second)
     for m in known if current in known else [current, *known]:
         click.echo(("* " if m.key == current.key else "  ") + _model_line(m))
-    click.echo("\n* is the model in use. Prices are fal's for a silent clip, 720p unless "
+    click.echo("\n* is the model in use. Prices are for a silent clip, 720p unless "
                "noted; a short has about 14 clips.\nChoose one for a run with "
                "--video-model NAME, or for every run with [video] model in airshorts.toml.")
 

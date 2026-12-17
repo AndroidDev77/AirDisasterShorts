@@ -109,7 +109,8 @@ class _Work:
     units: float
     unit: str
     cost: float
-    start: Callable[[], Callable[[], bytes]]
+    # The waiter returns the bytes, or (bytes, what the provider says it charged or None).
+    start: Callable[[], Callable[[], bytes | tuple[bytes, float | None]]]
 
 
 class Media:
@@ -146,7 +147,7 @@ class Media:
     def videos(self, scope: Scope, step: str, jobs: list[VideoJob]) -> None:
         c = self.cfg.video
         m = c.profile()
-        self._run(scope, step, "video", m.model, [
+        self._run(scope, step, "video", m.model, provider=m.provider, work=[
             _Work(cache_key(m.model, c.resolution, c.aspect_ratio, c.extra_args, j.prompt,
                             file_hash(j.image), j.seconds, j.salt),
                   j.out, j.seconds, "second", m.price(j.seconds),
@@ -161,7 +162,9 @@ class Media:
                   len(text) / 1000 * c.price_per_1k_chars, lambda: self._start_speech(text))
         ])
 
-    def _run(self, scope: Scope, step: str, kind: str, model: str, work: list[_Work]) -> None:
+    def _run(self, scope: Scope, step: str, kind: str, model: str, work: list[_Work],
+             provider: str | None = None) -> None:
+        provider = self.provider if self.free or provider is None else provider
         if self.free:
             for w in work:
                 w.cost = 0.0
@@ -173,7 +176,7 @@ class Media:
             hit = cache / w.key
             if hit.exists():
                 shutil.copyfile(hit, w.out)
-                self.db.record_cost(scope, step, self.provider, model, 0, w.unit, 0.0, cached=True)
+                self.db.record_cost(scope, step, provider, model, 0, w.unit, 0.0, cached=True)
             else:
                 todo.append(w)
         if not todo:
@@ -187,11 +190,16 @@ class Media:
             except Exception as e:  # keep collecting: finished results are already paid for
                 errors.append(e)
                 continue
+            cost = w.cost
+            if isinstance(data, tuple):  # the provider reported the real charge
+                data, charged = data
+                if charged is not None and not self.free:
+                    cost = charged
             self.calls += 1
             tmp = cache / f"{w.key}.tmp"
             tmp.write_bytes(data)
             tmp.replace(cache / w.key)
             shutil.copyfile(cache / w.key, w.out)
-            self.db.record_cost(scope, step, self.provider, model, w.units, w.unit, w.cost)
+            self.db.record_cost(scope, step, provider, model, w.units, w.unit, cost)
         if errors:
             raise errors[0]

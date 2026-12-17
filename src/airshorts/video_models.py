@@ -1,9 +1,10 @@
 """The image-to-video models the pipeline can use, with each one's arguments and price.
 
-Argument names, clip lengths and prices were read on 2026-12-17 from fal's public schemas
+fal: argument names, clip lengths and prices were read on 2026-12-17 from fal's public schemas
 (https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<id>) and model pages
-(https://fal.ai/models/<id>/llms.txt). Every price is for a silent clip at 720p, or at the
-model's nearest size where it has no 720p: the pipeline never asks a model for audio.
+(https://fal.ai/models/<id>/llms.txt). OpenRouter: read on 2026-12-02 from its public catalog
+(https://openrouter.ai/api/v1/videos/models). Every price is for a silent clip at 720p, or at
+the model's nearest size where it has no 720p: the pipeline never asks a model for audio.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ class Sale(BaseModel):
 class VideoModel(BaseModel):
     key: str                      # the short name used on the command line and in the config
     label: str
-    model: str                    # fal endpoint id
+    model: str                    # fal endpoint id or OpenRouter model slug
+    provider: Literal["fal", "openrouter"] = "fal"
     seconds: list[int]            # the clip lengths the model accepts
     image_arg: str = "image_url"
     duration_as: Literal["str", "int"] = "str"   # how the schema types `duration`
@@ -67,6 +69,16 @@ class VideoModel(BaseModel):
             note += f" ({round((1 - factor) * 100)}% off until {sale.until.day} {sale.until:%b})"
         return note
 
+    def openrouter_body(self, prompt: str, image_url: str, seconds: int, *, resolution: str,
+                        aspect_ratio: str, extra: dict) -> dict:
+        """The request for OpenRouter's video API, which names arguments the same for all."""
+        return {
+            "model": self.model, "prompt": prompt,
+            "frame_images": [{"type": "image_url", "image_url": {"url": image_url},
+                              "frame_type": "first_frame"}],
+            "duration": seconds, "resolution": resolution, "aspect_ratio": aspect_ratio,
+            "generate_audio": False, **self.args, **extra}
+
     def arguments(self, prompt: str, image_url: str, seconds: int, *, resolution: str,
                   aspect_ratio: str, extra: dict) -> dict:
         duration = seconds if self.duration_as == "int" else f"{seconds}{self.duration_suffix}"
@@ -80,6 +92,15 @@ class VideoModel(BaseModel):
 
 SEEDANCE_FAST = "bytedance/seedance-2.0/fast/image-to-video"
 NO_AUDIO = {"generate_audio": False}
+SEEDANCE_TOKENS_720P = 720 * 1280 * 24 / 1024   # video tokens per second
+
+
+def _openrouter(key: str, label: str, slug: str, seconds: range, price_per_second: float,
+                clip_fee: float = 0.0) -> VideoModel:
+    return VideoModel(
+        key=f"openrouter-{key}", label=f"{label} (OpenRouter)", model=slug,
+        provider="openrouter", seconds=list(seconds),
+        price_per_second=round(price_per_second, 4), clip_fee=clip_fee)
 
 
 def _until(day: str, hour: int = 0) -> datetime:
@@ -248,13 +269,26 @@ MODELS: dict[str, VideoModel] = {m.key: m for m in (
         key="ray-3.2", label="Luma Ray 3.2", model="luma/agent/ray/v3.2/image-to-video",
         seconds=[5], duration_suffix="s", takes_resolution=True, takes_aspect_ratio=True,
         clip_prices={5: 0.30}, note="5-second clips only"),
+    # --- OpenRouter. Seedance is billed per video token: height x width x seconds x 24 /
+    # 1024, which is 21,600 tokens per second at 720x1280. ---
+    _openrouter("seedance-2.5", "Seedance 2.5", "bytedance/seedance-2.5",
+                range(4, 31), SEEDANCE_TOKENS_720P * 0.0000107),
+    _openrouter("seedance-2.5-flash", "Seedance 2.5 Flash", "bytedance/seedance-2.5-flash",
+                range(4, 31), SEEDANCE_TOKENS_720P * 0.000007),
+    _openrouter("seedance-2.0-fast", "Seedance 2.0 Fast", "bytedance/seedance-2.0-fast",
+                range(4, 16), SEEDANCE_TOKENS_720P * 0.0000056),
+    _openrouter("seedance-2.0-mini", "Seedance 2.0 Mini", "bytedance/seedance-2.0-mini",
+                range(4, 16), SEEDANCE_TOKENS_720P * 0.0000035),
+    _openrouter("wan-3.0", "Wan 3.0", "alibaba/wan-3.0", range(2, 31), 0.10),
+    _openrouter("grok-imagine-video-1.5-lite", "Grok Imagine Video 1.5 Lite",
+                "x-ai/grok-imagine-video-1.5-lite", range(1, 16), 0.03, clip_fee=0.01),
 )}
 DEFAULT = "kling-2.6-pro"
 _BY_ENDPOINT = {m.model: m for m in MODELS.values()}
 
 
 def find(name: str) -> VideoModel | None:
-    """Look a model up by its short name or its fal endpoint id."""
+    """Look a model up by its short name, fal endpoint id or OpenRouter slug."""
     return MODELS.get(name) or _BY_ENDPOINT.get(name)
 
 

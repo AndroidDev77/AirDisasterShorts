@@ -16,6 +16,7 @@ Python 3.11 or newer, plus `ffmpeg` and `ffprobe` on your PATH.
 pip install -e ".[local]"      # [local] adds faster-whisper and yt-dlp
 export ANTHROPIC_API_KEY=...   # Claude
 export FAL_KEY=...             # fal
+export OPENROUTER_API_KEY=...  # only for a video model on OpenRouter
 cp config.example.toml airshorts.toml
 ```
 
@@ -177,8 +178,8 @@ start a new short. Limits and counts are under `[frames]` in `airshorts.toml`.
 
 ## Video model
 
-Each keyframe is animated by one image-to-video model on fal. Choose it for one run on the
-command line:
+Each keyframe is animated by one image-to-video model, on fal or on OpenRouter. Choose it for
+one run on the command line:
 
 ```
 airshorts models                                   # every model with today's price
@@ -191,7 +192,7 @@ without it goes back to the saved choice. To choose a model for every run, pick 
 app's dashboard or set `[video] model` in `airshorts.toml`. The command line wins over the web
 app's choice, which wins over the file.
 
-| Name | fal price (silent clip, 720p) | Clip lengths | Notes |
+| Name | Price (silent clip, 720p) | Clip lengths | Notes |
 | --- | --- | --- | --- |
 | `kling-2.6-pro` (default) | $0.07 per second | 5 or 10 seconds |  |
 | `kling-2.5-turbo` | $0.042 per second | 5 or 10 seconds |  |
@@ -227,6 +228,12 @@ app's choice, which wins over the file.
 | `vidu-q4` | $0.095 per second | 3 to 16 seconds |  |
 | `magi-2` | $0.1 per second | 4 to 30 seconds | 1080p only |
 | `ray-3.2` | $0.30 per 5s clip | 5 seconds | 5-second clips only |
+| `openrouter-grok-imagine-video-1.5-lite` | $0.03 per second plus $0.01 per clip | 1 to 15 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.0-mini` | $0.0756 per second | 4 to 15 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-wan-3.0` | $0.10 per second | 2 to 30 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.0-fast` | $0.121 per second | 4 to 15 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.5-flash` | $0.1512 per second | 4 to 30 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.5` | $0.2311 per second | 4 to 30 seconds | on OpenRouter, checked 2026-12-02 |
 
 Each model is sent its own argument names, and the cost log and spending cap use its price.
 While fal has a model on sale the sale price is used, and the list price from the day the sale
@@ -237,7 +244,21 @@ costs 10 seconds on Kling 2.6. A shot longer than the model's longest clip holds
 Models with no resolution or aspect setting follow the vertical keyframe.
 
 Any other fal image-to-video endpoint can be given by its id, with `price_per_second`,
-`min_seconds` and `max_seconds` beside it; it is sent Seedance's argument names.
+`min_seconds` and `max_seconds` beside it; it is sent Seedance's argument names. For another
+OpenRouter model, give its slug and add `provider = "openrouter"`.
+
+### OpenRouter
+
+An OpenRouter model needs `OPENROUTER_API_KEY` in the environment and credit on that account
+(OpenRouter adds a 5.5% fee when you buy credit, which the prices above leave out). `FAL_KEY`
+is still needed: fal draws the stills and the narration, and the keyframe is uploaded to fal
+so OpenRouter can fetch it as the clip's first frame.
+
+OpenRouter bills Seedance by frame size, so its "from" prices are for 480p and the 720p
+prices above are higher. The spending cap is checked against the prices above before a clip
+is submitted, and the cost log then records what OpenRouter reports it charged. OpenRouter
+may charge for a job that fails, and such a charge is not in the log. Kling is not offered on
+OpenRouter.
 
 ## Visual style
 
@@ -279,6 +300,9 @@ The first paid run (December 2026) confirmed the fal argument names, the model i
 - The video models' argument names, clip lengths and prices were read from fal's public
   schemas and model pages on 2026-12-17. Only Kling 2.6 Pro and Seedance 2.0 Fast have been
   run for real, so watch the first clip from any other model.
+- OpenRouter: the request, the job statuses and the prices were read from its video guide,
+  API reference and public model catalog on 2026-12-02. No OpenRouter clip has been generated
+  yet. In particular, whether it accepts a fal upload link as the first frame is untested.
 - The Wikipedia cross-check from a cloud server: Wikipedia answered 429 there, and the facts
   stayed "unverified". Put report text in `sources/` to check against instead.
 
