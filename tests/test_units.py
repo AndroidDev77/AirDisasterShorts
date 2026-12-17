@@ -193,6 +193,9 @@ def test_style_defaults_to_cartoon_and_can_be_switched(tmp_path):
     assert "No readable text" in ref_prompt(case, "cockpit", cartoon)
 
     path = tmp_path / "airshorts.toml"
+    path.write_text('[style]\nname = "flat"\n')
+    assert "Flat 2D cartoon" in keyframe_prompt(shot, load_config(path).style.resolve())
+
     path.write_text('[style]\nname = "realistic"\n')
     realistic = load_config(path).style.resolve()
     assert "Photoreal" in keyframe_prompt(shot, realistic)

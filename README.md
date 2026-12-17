@@ -266,9 +266,15 @@ Every reference still, keyframe and clip is drawn in one style, set in `airshort
 
 ```toml
 [style]
-name = "cartoon"      # flat 2D animated-explainer look (the default), or "realistic"
+name = "cartoon"      # the default; or "flat" or "realistic"
 # look = "..."        # optional: describe your own look instead of the preset's
 ```
+
+- `cartoon` is a bold 2D look made for Shorts: thick outlines, saturated colours, dramatic
+  lighting, and one large subject kept clear of the caption and button areas. The shot planner
+  is also told to vary camera angles and to open on the most striking image.
+- `flat` is the calmer flat-colour explainer look that was the default before.
+- `realistic` is a photoreal documentary look.
 
 The style changes how things are drawn, not what may be shown: no readable text, no maps and
 restraint at impact apply to every style, and the cartoon look is kept serious, not comedic.
