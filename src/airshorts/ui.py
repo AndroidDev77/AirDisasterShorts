@@ -161,13 +161,6 @@ if (start) start.addEventListener('submit', async (event) => {
 """
 
 
-def seconds_note(seconds: list[int]) -> str:
-    """[5, 10] -> "5 or 10 seconds"; a full range -> "4 to 15 seconds"."""
-    if len(seconds) > 2 and seconds == list(range(seconds[0], seconds[-1] + 1)):
-        return f"{seconds[0]} to {seconds[-1]} seconds"
-    return " or ".join(", ".join(map(str, seconds)).rsplit(", ", 1)) + " seconds"
-
-
 @dataclass
 class Job:
     label: str
@@ -399,7 +392,7 @@ class App:
         options = "".join(
             f"<option value='{escape(m.key)}'{' selected' if m.key == current.key else ''}>"
             f"{escape(m.label)}: {escape(m.price_note())}, clips of "
-            f"{escape(seconds_note(m.seconds))}</option>" for m in models)
+            f"{escape(video_models.seconds_note(m.seconds))}</option>" for m in models)
         missing_key = (current.provider == "openrouter" and not self.ctx.cfg.offline
                        and not os.environ.get("OPENROUTER_API_KEY"))
         warning = ("<p class='mute'><b>This model runs on OpenRouter and OPENROUTER_API_KEY is "

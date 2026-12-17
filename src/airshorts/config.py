@@ -34,9 +34,9 @@ class ImageConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
-    # A short name from video_models.py (kling-2.6-pro, openrouter-seedance-2.5, ...) or the
-    # id of any other image-to-video model on fal or OpenRouter.
-    model: str = "kling-2.6-pro"
+    # A short name from video_models.py (`airshorts models` lists them) or the id of any
+    # other image-to-video model on fal or OpenRouter.
+    model: str = video_models.DEFAULT
     # Where an unlisted model runs: "fal" or "openrouter". A known model brings its own.
     provider: Literal["fal", "openrouter"] = "fal"
     resolution: str = "720p"
@@ -175,6 +175,13 @@ class Config(BaseModel):
             saved = json.loads(self.settings_path.read_text())
             if saved.get("video_model"):
                 self.video.model = saved["video_model"]
+
+    def use_video_model(self, name: str) -> None:
+        """Choose the model for this process only. Wins over the file and the web app."""
+        if video_models.find(name) is None and "/" not in name:
+            raise ValueError(f"Unknown video model: {name}. Choose one of: "
+                             f"{video_models.names()}, or give a fal endpoint id.")
+        self.video.model = name
 
     def save_video_model(self, name: str) -> None:
         if video_models.find(name) is None:

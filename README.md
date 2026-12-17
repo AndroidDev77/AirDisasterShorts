@@ -88,12 +88,13 @@ only read when the episode has no transcript yet; delete `transcript.json` to re
 | --- | --- |
 | `ingest <url> [--transcript FILE] [--video FILE]` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
 | `script <episode> [--beat N]` | 4 write script and shot list, 5 build the reference pack |
-| `render <short>` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
+| `render <short> [--video-model NAME]` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
 | `ui` | the web app (`review` is the same without opening a browser) |
 | `approve <short>` / `reject <short> [--note ..] [--shots s03,s07]` | the same decisions from the terminal |
 | `shot <short> <shot> --accept` or `--retry` | decide a shot that failed three attempts |
 | `publish <short> [--url youtube=...]` | 12 write upload metadata, record post URLs |
-| `run <url> [--transcript FILE] [--video FILE]` | chain everything up to the next approval |
+| `run <url> [--transcript FILE] [--video FILE] [--video-model NAME]` | chain everything up to the next approval |
+| `models` | list the image-to-video models and their prices |
 | `status [short]`, `costs [short]` | step, shot and approval state; the cost log |
 
 ## How it behaves
@@ -177,29 +178,70 @@ start a new short. Limits and counts are under `[frames]` in `airshorts.toml`.
 
 ## Video model
 
-Each keyframe is animated by one image-to-video model, on fal or on OpenRouter. Pick it on
-the web app's dashboard or with `[video] model` in `airshorts.toml`. Prices are for a silent
-720p clip:
+Each keyframe is animated by one image-to-video model, on fal or on OpenRouter. Choose it for
+one run on the command line:
 
-| Name | Runs on | Price | Clip lengths |
+```
+airshorts models                                   # every model with today's price
+airshorts run <episode-url> --video-model muse-video-2
+airshorts render twa-841-01 --video-model veo-3.1-lite
+```
+
+`--video-model` is not saved, so pass it again each time you continue that short; a run
+without it goes back to the saved choice. To choose a model for every run, pick it on the web
+app's dashboard or set `[video] model` in `airshorts.toml`. The command line wins over the web
+app's choice, which wins over the file.
+
+| Name | Price (silent clip, 720p) | Clip lengths | Notes |
 | --- | --- | --- | --- |
-| `kling-2.6-pro` (default) | fal | $0.07 per second | 5 or 10 seconds |
-| `seedance-2.0-fast` | fal | $0.2419 per second | 4 to 15 seconds |
-| `veo-3.1-lite` | fal | $0.03 per second at 720p | 4, 6 or 8 seconds |
-| `hailuo-2.3-standard` | fal | $0.28 per 6-second clip, $0.56 per 10-second clip | 6 or 10 seconds |
-| `openrouter-grok-imagine-video-1.5-lite` | OpenRouter | $0.03 per second plus $0.01 per clip | 1 to 15 seconds |
-| `openrouter-seedance-2.0-mini` | OpenRouter | $0.0756 per second | 4 to 15 seconds |
-| `openrouter-wan-3.0` | OpenRouter | $0.10 per second | 2 to 30 seconds |
-| `openrouter-seedance-2.0-fast` | OpenRouter | $0.121 per second | 4 to 15 seconds |
-| `openrouter-seedance-2.5-flash` | OpenRouter | $0.1512 per second | 4 to 30 seconds |
-| `openrouter-seedance-2.5` | OpenRouter | $0.2311 per second | 4 to 30 seconds |
+| `kling-2.6-pro` (default) | $0.07 per second | 5 or 10 seconds |  |
+| `kling-2.5-turbo` | $0.042 per second | 5 or 10 seconds |  |
+| `kling-3.0-standard` | $0.084 per second | 3 to 15 seconds |  |
+| `kling-3.0-pro` | $0.112 per second | 3 to 15 seconds |  |
+| `kling-4.0-flash` | $0.094 per second | 3 to 20 seconds |  |
+| `kling-4.0` | $0.157 per second | 3 to 30 seconds |  |
+| `kling-4.5-preview` | $0.197 per second | 3 to 45 seconds | 1080p only |
+| `muse-video-2` | $0.08 per second; 50% off until 1 Jan 2027 | 4 to 30 seconds |  |
+| `veo-3.1-lite` | $0.03 per second | 4, 6 or 8 seconds |  |
+| `veo-3.1-fast` | $0.1 per second | 4, 6 or 8 seconds |  |
+| `veo-3.1` | $0.2 per second | 4, 6 or 8 seconds |  |
+| `gemini-omni-flash-1.2` | $0.0819 per second plus $0.01 per clip | 3 to 15 seconds | the fee allows for its input tokens |
+| `seedance-2.0-mini` | $0.1547 per second | 4 to 15 seconds |  |
+| `seedance-2.0-fast` | $0.2419 per second | 4 to 15 seconds |  |
+| `seedance-2.5-flash` | $0.3024 per second | 4 to 30 seconds |  |
+| `seedance-2.5` | $0.473 per second | 4 to 30 seconds |  |
+| `wan-3.0` | $0.1 per second | 2 to 30 seconds |  |
+| `wan-3.0-prime` | $0.14 per second | 2 to 30 seconds |  |
+| `happy-wan` | $0.1 per second; 50% off until 14 Jan 2027 | 2 to 45 seconds |  |
+| `happy-wan-prime` | $0.14 per second; 50% off until 14 Jan 2027 | 2 to 45 seconds |  |
+| `flux-3.1-video-fast` | $0.1 per second; 50% off until 23 Dec 2026, then 25% off until 6 Jan 2027 | 5 to 20 seconds |  |
+| `flux-3.1-video` | $0.12 per second; 50% off until 23 Dec 2026, then 25% off until 6 Jan 2027 | 5 to 20 seconds |  |
+| `pixverse-v6` | $0.045 per second | 1 to 15 seconds |  |
+| `pixverse-v7` | $0.071 per second | 3 to 60 seconds |  |
+| `hailuo-2.3-standard` | $0.28 per 6s clip, $0.56 per 10s clip | 6 or 10 seconds |  |
+| `h3-max-turbo` | $0.04 per second | 1 to 15 seconds | 768p, its nearest size to 720p |
+| `h3-max` | $0.08 per second | 1 to 15 seconds | 768p, its nearest size to 720p |
+| `grok-imagine-1.5-lite` | $0.03 per second plus $0.01 per clip | 1 to 15 seconds |  |
+| `grok-imagine-1.5` | $0.14 per second plus $0.01 per clip | 1 to 15 seconds |  |
+| `ltx-2.5-fast` | $0.09 per second | 6, 8, 10, 12, 14, 16, 18 or 20 seconds |  |
+| `ltx-2.5-pro` | $0.12 per second | 6, 8 or 10 seconds |  |
+| `vidu-q4` | $0.095 per second | 3 to 16 seconds |  |
+| `magi-2` | $0.1 per second | 4 to 30 seconds | 1080p only |
+| `ray-3.2` | $0.30 per 5s clip | 5 seconds | 5-second clips only |
+| `openrouter-grok-imagine-video-1.5-lite` | $0.03 per second plus $0.01 per clip | 1 to 15 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.0-mini` | $0.0756 per second | 4 to 15 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-wan-3.0` | $0.10 per second | 2 to 30 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.0-fast` | $0.121 per second | 4 to 15 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.5-flash` | $0.1512 per second | 4 to 30 seconds | on OpenRouter, checked 2026-12-02 |
+| `openrouter-seedance-2.5` | $0.2311 per second | 4 to 30 seconds | on OpenRouter, checked 2026-12-02 |
 
 Each model is sent its own argument names, and the cost log and spending cap use its price.
+While fal has a model on sale the sale price is used, and the list price from the day the sale
+ends. Sales and prices were read from fal on 2026-12-17; fal can change them, so compare the
+cost log with your fal bill.
 A shot gets the shortest clip that covers it and FFmpeg trims the rest, so a 6-second shot
-costs 10 seconds on Kling. A shot longer than the model's longest clip holds its last frame.
-Kling and Hailuo have no resolution or aspect setting and follow the vertical keyframe.
-A choice made in the web app is saved in `data/settings.json` and takes over from the
-configuration file. It applies to clips generated from then on.
+costs 10 seconds on Kling 2.6. A shot longer than the model's longest clip holds its last frame.
+Models with no resolution or aspect setting follow the vertical keyframe.
 
 Any other fal image-to-video endpoint can be given by its id, with `price_per_second`,
 `min_seconds` and `max_seconds` beside it; it is sent Seedance's argument names. For another
@@ -256,8 +298,8 @@ The first paid run (December 2026) confirmed the fal argument names, the model i
   `price_per_1k_chars`). The cost log and the spending cap use them, so compare the log with
   your fal and Claude bills.
 - The video models' argument names, clip lengths and prices were read from fal's public
-  schemas and model pages on 2026-12-02. Only Seedance has been run for real; Kling, Veo and
-  Hailuo have not, so watch the first clip from each.
+  schemas and model pages on 2026-12-17. Only Kling 2.6 Pro and Seedance 2.0 Fast have been
+  run for real, so watch the first clip from any other model.
 - OpenRouter: the request, the job statuses and the prices were read from its video guide,
   API reference and public model catalog on 2026-12-02. No OpenRouter clip has been generated
   yet. In particular, whether it accepts a fal upload link as the first frame is untested.

@@ -1,4 +1,4 @@
-"""Command line: ingest, script, render, review, publish, run to chain them, and ui."""
+"""Command line: ingest, script, render, review, publish, run to chain them, models and ui."""
 
 from __future__ import annotations
 
@@ -7,11 +7,27 @@ from pathlib import Path
 
 import click
 
-from . import pipeline
+from . import pipeline, video_models
 from .config import load_config
 from .context import Context, build_context
 from .db import BudgetExceeded
 from .steps.render import Held
+
+
+def _use_video_model(click_ctx: click.Context, _param: click.Parameter, name: str | None):
+    if name:
+        try:
+            click_ctx.obj.cfg.use_video_model(name)
+        except ValueError as e:
+            raise click.BadParameter(str(e)) from e
+
+
+# Accepted before the command or after it: `airshorts --video-model X run ...` or
+# `airshorts run ... --video-model X`.
+video_model_option = click.option(
+    "--video-model", metavar="NAME", expose_value=False, callback=_use_video_model,
+    help="Image-to-video model for this run, e.g. muse-video-2. `airshorts models` lists "
+         "them. Wins over airshorts.toml and the web app's choice, and is not saved.")
 
 
 @click.group()
@@ -19,11 +35,15 @@ from .steps.render import Held
               help="Configuration file (default: ./airshorts.toml).")
 @click.option("--offline", is_flag=True,
               help="Use built-in stand-ins for Claude, fal and Whisper. No keys, no cost.")
+@click.option("--video-model", metavar="NAME",
+              help="Image-to-video model for this run. `airshorts models` lists them.")
 @click.pass_context
-def main(click_ctx: click.Context, config_path: Path | None, offline: bool) -> None:
+def main(click_ctx: click.Context, config_path: Path | None, offline: bool,
+         video_model: str | None) -> None:
     """Turn a documentary episode into a 60-90 second all-AI short."""
     cfg = load_config(config_path, offline=offline or None)
     click_ctx.obj = build_context(cfg, log=click.echo)
+    _use_video_model(click_ctx, None, video_model)
 
 
 transcript_option = click.option(
@@ -84,10 +104,12 @@ def script(ctx: Context, episode: str, beat: int, short_id: str | None) -> None:
 
 @main.command()
 @click.argument("short")
+@video_model_option
 @click.pass_obj
 @guarded
 def render(ctx: Context, short: str) -> None:
     """Steps 6-11: narration, keyframes, clips, checks and assembly."""
+    click.echo(f"Video model: {_model_line(ctx.cfg.video.profile())}")
     result = pipeline.render(ctx, short)
     click.echo(f"{result.id} is waiting on approval 2: {result.final}")
 
@@ -118,12 +140,35 @@ def publish(ctx: Context, short: str, urls: tuple[str, ...]) -> None:
 @click.option("--beat", default=1, show_default=True)
 @transcript_option
 @video_option
+@video_model_option
 @click.pass_obj
 @guarded
 def run(ctx: Context, source: str, episode_id: str | None, beat: int,
         transcript_file: Path | None, video_file: Path | None) -> None:
     """Chain every step up to the next approval. Run it again after approving."""
+    click.echo(f"Video model: {_model_line(ctx.cfg.video.profile())}")
     click.echo(pipeline.run(ctx, source, episode_id, beat, transcript_file, video_file))
+
+
+def _model_line(m: video_models.VideoModel) -> str:
+    note = f" ({m.note})" if m.note else ""
+    return f"{m.key}: {m.price_note()}, clips of {video_models.seconds_note(m.seconds)}{note}"
+
+
+@main.command()
+@click.pass_obj
+def models(ctx: Context) -> None:
+    """List the image-to-video models and today's price of each, cheapest first."""
+    current = ctx.cfg.video.profile()
+    def per_second(m: video_models.VideoModel) -> float:
+        return m.price(m.seconds_for(5)) / m.seconds_for(5)
+
+    known = sorted(video_models.MODELS.values(), key=per_second)
+    for m in known if current in known else [current, *known]:
+        click.echo(("* " if m.key == current.key else "  ") + _model_line(m))
+    click.echo("\n* is the model in use. Prices are for a silent clip, 720p unless "
+               "noted; a short has about 14 clips.\nChoose one for a run with "
+               "--video-model NAME, or for every run with [video] model in airshorts.toml.")
 
 
 def _serve(ctx: Context, port: int, open_browser: bool) -> None:

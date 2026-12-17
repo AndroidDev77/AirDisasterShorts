@@ -17,16 +17,18 @@ edit_model = "fal-ai/nano-banana-pro/edit"   # used when reference images are at
 price_per_image = 0.15
 
 [video]
-# The image-to-video model. Prices are for silent 720p clips on fal (checked 2026-12-02):
+# The image-to-video model on fal. `airshorts models` lists every name with today's price,
+# and the README has the table. A few, silent 720p clips (fal, checked 2026-12-17):
 #   kling-2.6-pro         $0.07 per second     clips of 5 or 10 seconds
-#   seedance-2.0-fast     $0.2419 per second   clips of 4 to 15 seconds
+#   muse-video-2          $0.08 per second     4 to 30 seconds (50% off until 1 Jan 2027)
 #   veo-3.1-lite          $0.03 per second     clips of 4, 6 or 8 seconds
-#   hailuo-2.3-standard   $0.28 per 6s clip, $0.56 per 10s clip
+#   seedance-2.0-fast     $0.2419 per second   clips of 4 to 15 seconds
 # On OpenRouter (needs OPENROUTER_API_KEY; the README lists them all with prices):
 #   openrouter-grok-imagine-video-1.5-lite   $0.03 per second plus $0.01 per clip
 #   openrouter-seedance-2.0-mini             $0.0756 per second
 #   openrouter-seedance-2.5                  $0.2311 per second
-# Choosing one in the web app saves it in data/settings.json, which takes over from this line.
+# `--video-model NAME` on the command line chooses one for a single run. Choosing one in the
+# web app saves it in data/settings.json, which takes over from this line.
 model = "kling-2.6-pro"
 resolution = "720p"
 # For a fal endpoint that is not listed above, give its id as `model` and describe it here.
