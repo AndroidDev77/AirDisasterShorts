@@ -280,3 +280,33 @@ def test_start_with_an_episode_video_for_reference_frames(ctx, source, ui, tmp_p
     body = ui.get(f"/short/{SHORT}")[1]
     assert "Sample frames from the episode video" in body and "Match frames to shots" in body
     assert ctx.short(SHORT).episode.frames_index.exists()
+
+
+def test_video_model_is_chosen_for_one_run_on_the_command_line(tmp_path, monkeypatch):
+    from airshorts import cli
+
+    monkeypatch.chdir(tmp_path)
+    seen = []
+    monkeypatch.setattr(cli.pipeline, "render",
+                        lambda ctx, short: seen.append(ctx.cfg.video.profile().key) or ctx)
+    monkeypatch.setattr(cli.pipeline, "run",
+                        lambda ctx, *a: seen.append(ctx.cfg.video.profile().key) or "ok")
+    runner = CliRunner()
+
+    listing = runner.invoke(main, ["--offline", "models"]).output
+    assert "* kling-2.6-pro: $0.07 per second, clips of 5 or 10 seconds" in listing
+    assert "  muse-video-2: " in listing and "seedance-2.5" in listing
+
+    # After the command, before it, by fal endpoint id, and the default when left out.
+    runner.invoke(main, ["--offline", "run", "x", "--video-model", "muse-video-2"])
+    runner.invoke(main, ["--offline", "--video-model", "veo-3.1-fast", "run", "x"])
+    result = runner.invoke(main, ["--offline", "run", "x", "--video-model",
+                                  "alibaba/wan-3.0/image-to-video"])
+    assert "Video model: wan-3.0: $0.1 per second" in result.output
+    runner.invoke(main, ["--offline", "run", "x"])
+    assert seen == ["muse-video-2", "veo-3.1-fast", "wan-3.0", "kling-2.6-pro"]
+    assert not (tmp_path / "data" / "settings.json").exists(), "the choice is not saved"
+
+    result = runner.invoke(main, ["--offline", "run", "x", "--video-model", "nope"])
+    assert result.exit_code == 2 and "Unknown video model: nope" in result.output
+    assert len(seen) == 4
