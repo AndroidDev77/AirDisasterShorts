@@ -27,8 +27,9 @@ PRESETS: dict[str, Style] = {s.name: s for s in (
         look=(
             "Bold 2D cartoon in the style of an animated explainer made for vertical Shorts: "
             "thick clean outlines, saturated high-contrast colours, crisp cel shading, strong "
-            "rim lighting and dramatic sky gradients, and simple readable shapes that work on "
-            "a phone screen. One clear subject, drawn large in the central part of the frame "
+            "rim lighting and dramatic sky gradients, and simple shapes that stay readable at "
+            "small size. The picture fills the whole frame: never draw a phone, a screen, a "
+            "device or a border around it. One clear subject, drawn large in the central part of the frame "
             "and standing out sharply from the background. Not photorealistic and not "
             "3D-rendered. Serious and tense in tone, never comedic: no exaggerated "
             "expressions, gags or cute characters. The aircraft keeps accurate proportions, "
