@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from airshorts.captions import ass_time, build_ass, chunk_words, event_times
@@ -301,3 +303,28 @@ def test_overlays_are_off_unless_asked_for():
     assert not _draws_overlay("none", first=True)
     assert _draws_overlay("first", first=True) and not _draws_overlay("first", first=False)
     assert _draws_overlay("all", first=False)
+
+
+def test_fetch_downloads_captions_and_video(tmp_path):
+    from airshorts.steps.fetch import fetch_episode
+
+    calls = []
+
+    def fake_yt_dlp(args):
+        calls.append(args)
+        stem = args[args.index("-o") + 1].replace(".%(ext)s", "")
+        if "--skip-download" in args:
+            for tail in (".en-orig.json3", ".en.json3", ".en.srt"):
+                Path(stem + tail).write_text("{}")
+        else:
+            Path(stem + ".mp4").write_bytes(b"x")
+
+    url = "https://www.youtube.com/watch?v=abc123"
+    got = fetch_episode(url, tmp_path / "out", yt_dlp=fake_yt_dlp, log=lambda _m: None)
+    assert got["captions"].name == "abc123.en.json3"
+    assert got["video"].name == "abc123.mp4"
+    assert "height<=480" in calls[1][1]
+
+    got = fetch_episode(url, tmp_path / "none", video=False, yt_dlp=lambda a: None,
+                        log=lambda _m: None)
+    assert got == {"captions": None, "video": None}

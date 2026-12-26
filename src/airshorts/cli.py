@@ -91,6 +91,30 @@ def ingest(ctx: Context, source: str, episode_id: str | None,
 
 
 @main.command()
+@click.argument("url")
+@click.option("--out", type=click.Path(file_okay=False, path_type=Path), default=Path("fetched"),
+              show_default=True, help="Folder for the captions and video.")
+@click.option("--max-height", default=480, show_default=True,
+              help="Tallest video to download. Frames are only references, so small is fine.")
+@click.option("--no-video", is_flag=True, help="Captions only.")
+def fetch(url: str, out: Path, max_height: int, no_video: bool) -> None:
+    """Download an episode's captions and video. Run it where YouTube allows downloads."""
+    from .steps.fetch import fetch_episode
+
+    try:
+        got = fetch_episode(url, out, max_height, video=not no_video, log=click.echo)
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
+    for kind, path in got.items():
+        if path:
+            click.echo(f"{kind}: {path} ({path.stat().st_size / 1e6:.1f} MB)")
+    flags = "".join(f" --{flag} {path}" for flag, path in
+                    (("transcript", got["captions"] or got["video"]), ("video", got["video"]))
+                    if path)
+    click.echo(f"Next: airshorts run {url}{flags}")
+
+
+@main.command()
 @click.argument("episode")
 @click.option("--beat", default=1, show_default=True, help="Which ranked beat to build on.")
 @click.option("--short", "short_id", help="Continue an existing short instead of starting one.")
