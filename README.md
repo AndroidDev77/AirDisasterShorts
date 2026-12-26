@@ -71,21 +71,23 @@ Whisper to transcribe.
 ### When YouTube refuses the download
 
 YouTube often answers cloud servers with "Sign in to confirm you're not a bot". Fetch the
-captions on a machine where it works, then start from the file. The episode keeps its URL, so
-later runs need only the URL.
+episode on a machine where it works, such as a home computer, then start from the files. The
+episode keeps its URL, so later runs need only the URL.
 
 ```bash
-yt-dlp --skip-download --write-subs --write-auto-subs --sub-langs en --sub-format vtt \
-       -o captions "<episode-url>"                     # writes captions.en.vtt
-airshorts run <episode-url> --transcript captions.en.vtt
+airshorts fetch <episode-url> --out fetched     # captions and a 480p mp4, via yt-dlp
+airshorts run <episode-url> --transcript fetched/<id>.en.json3 --video fetched/<id>.mp4
 ```
 
-No captions? Download the audio instead (`yt-dlp -x --audio-format mp3 ...`) and pass that;
-Whisper transcribes it. In the web app, choose the file under **Start a short**. A file is
+`fetch` prints the exact `run` command for what it downloaded. `--no-video` fetches captions
+only.
+
+No captions? Pass the video as `--transcript` and Whisper transcribes it. In the web app, choose the file under **Start a short**. A file is
 only read when the episode has no transcript yet; delete `transcript.json` to replace one.
 
 | Command | Does |
 | --- | --- |
+| `fetch <url> [--out DIR] [--no-video]` | download captions and video where YouTube allows it |
 | `ingest <url> [--transcript FILE] [--video FILE]` | 1 fetch transcript, 2 extract case file and beats, 3 cross-check facts |
 | `script <episode> [--beat N]` | 4 write script and shot list, 5 build the reference pack |
 | `render <short> [--video-model NAME]` | 6 narration, 7 align, 8 keyframes, 9 clips, 10 checks, 11 assemble |
